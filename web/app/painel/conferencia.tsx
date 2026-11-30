@@ -52,7 +52,7 @@ type Diferenca = { campo: string; app: string; forms: string };
 type Causa = { falha: string; sub: string; palavras: string[]; citada: boolean | null };
 type Par = {
   r: Resp; f: Form; forms: LinhaForms | null; como: "id" | "horario" | null;
-  difs: Diferenca[]; iguais: string[]; causas: Causa[]; ident: string;
+  difs: Diferenca[]; textos: Diferenca[]; iguais: string[]; causas: Causa[]; ident: string;
 };
 
 export default function Conferencia() {
@@ -107,16 +107,18 @@ export default function Conferencia() {
       }
       if (achado) usados.add(achado.id);
 
-      const difs: Diferenca[] = [], iguais: string[] = [];
+      const difs: Diferenca[] = [], textos: Diferenca[] = [], iguais: string[] = [];
       if (achado) {
         cols.forEach((c, i) => {
           if (IGNORAR.has(c.origem)) return;
           const campo = f.campos.find((x) => x.chave === c.origem);
           const a = valorApp(r.dados[c.origem]), b = String(achado!.linha[i] ?? "");
           const ehId = (IDENT[f.slug] || []).includes(c.origem);
-          const igual = ehId ? normId(a) === normId(b) : campo?.tipo === "caixas" ? conjunto(a) === conjunto(b) : normTexto(a) === normTexto(b);
+          const livre = campo?.tipo === "paragrafo";
+          const igual = ehId ? normId(a) === normId(b) : campo?.tipo === "caixas" ? conjunto(a) === conjunto(b)
+            : livre ? normBusca(a) === normBusca(b) : normTexto(a) === normTexto(b);
           const nome = campo?.rotulo || c.titulo;
-          if (igual) iguais.push(nome); else difs.push({ campo: nome, app: a, forms: b });
+          if (igual) iguais.push(nome); else (livre ? textos : difs).push({ campo: nome, app: a, forms: b });
         });
       }
       // causa: procura as palavras-chave de cada submotivo nos comentários do Forms
@@ -135,7 +137,7 @@ export default function Conferencia() {
         }
       }
       const ident = ids.map((x) => valorApp(r.dados[x.k])).join(" / ");
-      pares.push({ r, f, forms: achado || null, como, difs, iguais, causas, ident });
+      pares.push({ r, f, forms: achado || null, como, difs, textos, iguais, causas, ident });
     }
 
     // Forms sem resposta no app: só dos operadores que usaram o app naquele dia e formulário
@@ -168,7 +170,7 @@ export default function Conferencia() {
   const porCampo: Record<string, { ok: number; total: number }> = {};
   for (const p of achados) {
     for (const c of p.iguais) { porCampo[c] = porCampo[c] || { ok: 0, total: 0 }; porCampo[c].ok++; porCampo[c].total++; }
-    for (const c of p.difs) { porCampo[c.campo] = porCampo[c.campo] || { ok: 0, total: 0 }; porCampo[c.campo].total++; }
+    for (const c of [...p.difs, ...p.textos]) { porCampo[c.campo] = porCampo[c.campo] || { ok: 0, total: 0 }; porCampo[c.campo].total++; }
   }
 
   function situacao(p: Par) {
@@ -183,7 +185,7 @@ export default function Conferencia() {
       horaBR(new Date(p.r.preenchido_em)), p.r.perfis?.nome || p.r.email_registrado || "", p.f.titulo, p.ident,
       !p.forms ? "Não achada no Forms" : p.difs.length ? "Com diferença" : "Igual",
       p.como === "id" ? "Identificador" : p.como === "horario" ? "Horário" : "", p.forms?.carimbo || "",
-      p.difs.map((x) => `${x.campo}: app "${x.app}" / Forms "${x.forms}"`).join(" | "),
+      [...p.difs, ...p.textos].map((x) => `${x.campo}: app "${x.app}" / Forms "${x.forms}"`).join(" | "),
       p.causas.map((c) => `${c.falha}: ${c.sub}`).join(" | "),
       p.forms ? p.causas.filter((c) => c.citada !== null).map((c) => `${c.sub}: ${c.citada ? "sim" : "não"}`).join(" | ") : "",
     ]);
@@ -215,7 +217,7 @@ export default function Conferencia() {
       <div className="indicadores">
         <div className="cartao ind"><span>Respostas no app</span><strong>{pares.length}</strong></div>
         <div className="cartao ind"><span>Achadas no Forms</span><strong>{achados.length}<small className="ind-pct">{pct(achados.length, pares.length)}</small></strong></div>
-        <div className="cartao ind"><span>Iguais em todos os campos</span><strong className={iguais.length < achados.length ? "txt-aviso" : ""}>{iguais.length}<small className="ind-pct">{pct(iguais.length, achados.length)}</small></strong></div>
+        <div className="cartao ind"><span>Iguais (sem contar texto livre)</span><strong className={iguais.length < achados.length ? "txt-aviso" : ""}>{iguais.length}<small className="ind-pct">{pct(iguais.length, achados.length)}</small></strong></div>
         <div className="cartao ind"><span>Só no Forms (sem app)</span><strong className={soForms.length ? "txt-aviso" : ""}>{soForms.length}</strong></div>
         <div className="cartao ind"><span>Causa citada no comentário</span><strong>{causasCit.length}/{causasAval.length}<small className="ind-pct">{pct(causasCit.length, causasAval.length)}</small></strong></div>
       </div>
@@ -241,7 +243,8 @@ export default function Conferencia() {
                   <td className="nowrap">{p.ident || "—"}</td>
                   <td>{situacao(p)}{p.como === "horario" && <div className="fraco">achada pelo horário</div>}</td>
                   <td className="nowrap">{p.forms?.carimbo.slice(0, 16) || "—"}</td>
-                  <td>{p.difs.map((x) => x.campo).join(", ") || (p.forms ? "—" : "")}</td>
+                  <td>{p.difs.map((x) => x.campo).join(", ") || (p.forms ? "—" : "")}
+                    {!!p.textos.length && <div className="fraco">texto livre diferente: {p.textos.map((x) => x.campo).join(", ")}</div>}</td>
                   <td>{p.forms && p.causas.filter((c) => c.citada !== null).map((c) => (
                     <div key={c.falha + c.sub}><span className={`selo ${c.citada ? "ok" : "erro"}`}>{c.citada ? "Citada" : "Não citada"}</span> {c.sub}</div>))}
                     {!p.forms && p.causas.some((c) => c.citada !== null) && <div className="fraco">{p.causas.filter((c) => c.citada !== null).map((c) => c.sub).join(", ")}</div>}
@@ -254,7 +257,7 @@ export default function Conferencia() {
                       <tbody>{p.f.colunas_planilha.map((c, i) => {
                         const a = c.origem === "@carimbo" ? horaBR(new Date(p.r.preenchido_em)) : c.origem === "@email" ? p.r.email_registrado || "" : valorApp(p.r.dados[c.origem]);
                         const b = p.forms ? String(p.forms.linha[i] ?? "") : "";
-                        const dif = p.difs.some((x) => x.campo === (p.f.campos.find((k) => k.chave === c.origem)?.rotulo || c.titulo));
+                        const dif = [...p.difs, ...p.textos].some((x) => x.campo === (p.f.campos.find((k) => k.chave === c.origem)?.rotulo || c.titulo));
                         return <tr key={c.origem} className={dif ? "dif" : ""}><td>{c.titulo}</td><td>{a}</td><td>{b}</td></tr>;
                       })}</tbody></table>
                     {p.causas.some((c) => c.palavras.length) && <p className="fraco">Palavras procuradas: {p.causas.filter((c) => c.palavras.length).map((c) => `${c.sub} → ${c.palavras.join(", ")}`).join(" · ")}</p>}
