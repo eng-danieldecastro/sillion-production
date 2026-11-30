@@ -27,10 +27,8 @@ language sql stable security definer set search_path = public as $$
 revoke all on function public.pode_produto(text), public.pode_responder(text, text), public.ve_dashboard() from public, anon;
 grant execute on function public.pode_produto(text), public.pode_responder(text, text), public.ve_dashboard() to authenticated;
 
-drop policy if exists formularios_ler on public.formularios;
-create policy formularios_ler on public.formularios for select to authenticated using (public.pode_produto(produto));
-drop policy if exists respostas_inserir on public.respostas;
-create policy respostas_inserir on public.respostas for insert to authenticated
+alter policy formularios_ler on public.formularios using (public.pode_produto(produto));
+alter policy respostas_inserir on public.respostas
   with check (usuario_id = auth.uid() and public.pode_responder(formulario, canal));
 
 -- Dashboard: só quem tem ver_dashboard (admin sempre)
