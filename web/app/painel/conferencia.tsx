@@ -92,22 +92,25 @@ export default function Conferencia() {
     const resps = d.resps.filter((r) => porSlug.has(r.formulario) && r.perfis?.papel !== "admin");
 
     const idsDe = (r: Resp, f: Form) => (IDENT[f.slug] || []).map((k) => ({ k, i: f.colunas_planilha.findIndex((c) => c.origem === k), v: normId(valorApp(r.dados[k])) })).filter((x) => x.i >= 0 && x.v);
-    // 1º todas as respostas que têm ID igual no Forms; depois, as que sobraram, pelo horário mais próximo
+    // 1º todas as respostas que têm ID igual no Forms; depois, entre as que sobraram, os pares mais próximos no horário (até 20 min)
     const pareadas = new Map<string, { l: typeof forms[number]; como: "id" | "horario" }>();
-    for (const modo of ["id", "horario"] as const) for (const r of resps) {
-      if (pareadas.has(r.id)) continue;
+    const candidatosDe = (r: Resp) => {
       const f = porSlug.get(r.formulario)!;
       const iEmail = f.colunas_planilha.findIndex((c) => c.origem === "@email");
       const quando = new Date(r.preenchido_em);
       const email = (r.email_registrado || "").toLowerCase();
-      const candidatos = forms.filter((l) => l.aba === f.aba_planilha && !usados.has(l.id) && diaBR(l.data!) === diaBR(quando)
-        && (iEmail < 0 || !email || String(l.linha[iEmail] || "").trim().toLowerCase() === email));
-      const ids = idsDe(r, f);
-      const dist = (l: typeof forms[number]) => Math.abs(l.data!.getTime() - quando.getTime());
-      const achado = (modo === "id" ? candidatos.filter((l) => ids.some((x) => normId(l.linha[x.i]) === x.v)) : candidatos.filter((l) => dist(l) <= 20 * 60e3))
-        .sort((a, b) => dist(a) - dist(b))[0];
-      if (achado) { usados.add(achado.id); pareadas.set(r.id, { l: achado, como: modo }); }
-    }
+      return forms.filter((l) => l.aba === f.aba_planilha && diaBR(l.data!) === diaBR(quando)
+        && (iEmail < 0 || !email || String(l.linha[iEmail] || "").trim().toLowerCase() === email))
+        .map((l) => ({ l, dist: Math.abs(l.data!.getTime() - quando.getTime()) }));
+    };
+    const ligar = (lista: { r: Resp; l: typeof forms[number]; dist: number }[], como: "id" | "horario") => {
+      for (const x of lista.sort((a, b) => a.dist - b.dist)) {
+        if (pareadas.has(x.r.id) || usados.has(x.l.id)) continue;
+        usados.add(x.l.id); pareadas.set(x.r.id, { l: x.l, como });
+      }
+    };
+    ligar(resps.flatMap((r) => { const ids = idsDe(r, porSlug.get(r.formulario)!); return candidatosDe(r).filter((c) => ids.some((x) => normId(c.l.linha[x.i]) === x.v)).map((c) => ({ r, ...c })); }), "id");
+    ligar(resps.flatMap((r) => candidatosDe(r).filter((c) => c.dist <= 20 * 60e3).map((c) => ({ r, ...c }))), "horario");
 
     for (const r of resps) {
       const f = porSlug.get(r.formulario)!;
