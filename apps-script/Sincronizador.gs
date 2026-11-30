@@ -25,6 +25,8 @@ const CFG = {
   FUSO: "America/Sao_Paulo",
 
   // Origem dos Google Forms atuais -> aba desta planilha
+  ID_CENTRAL_GERAL: "10KYgfQSOTlVXRZ-SGagLe2SxEwQqJZAi8SsARPUvSOI",   // esta planilha (destino da cópia do Forms)
+
   ORIGENS_FORMS: [
     { id: "1zqpc_Q2D1EybHLWzJvL83M_hJU9WmqZgkR_93v3gZN8",                   // Central Produção
       abas: { "Registro_Placas_Danificadas": "Registro_Placas_Danificadas",
@@ -146,7 +148,8 @@ function copiarRespostaForms(e) {
     const nomeOrigem = e.range.getSheet().getName();
     const origem = CFG.ORIGENS_FORMS.filter(function (o) { return o.id === origemId; })[0];
     if (!origem || !origem.abas[nomeOrigem]) return;              // aba que não é de formulário
-    const destino = SpreadsheetApp.getActive().getSheetByName(origem.abas[nomeOrigem]);
+    // Abre a Central Geral pelo ID: neste gatilho, getActive() devolve a planilha do Forms (origem).
+    const destino = SpreadsheetApp.openById(CFG.ID_CENTRAL_GERAL).getSheetByName(origem.abas[nomeOrigem]);
     if (!destino) throw new Error("Aba de destino não encontrada: " + origem.abas[nomeOrigem]);
 
     const valores = e.range.getValues()[0];
