@@ -91,23 +91,30 @@ export default function Conferencia() {
     // respostas de administrador são testes; só entram as dos operadores
     const resps = d.resps.filter((r) => porSlug.has(r.formulario) && r.perfis?.papel !== "admin");
 
-    for (const r of resps) {
+    const idsDe = (r: Resp, f: Form) => (IDENT[f.slug] || []).map((k) => ({ k, i: f.colunas_planilha.findIndex((c) => c.origem === k), v: normId(valorApp(r.dados[k])) })).filter((x) => x.i >= 0 && x.v);
+    // 1º todas as respostas que têm ID igual no Forms; depois, as que sobraram, pelo horário mais próximo
+    const pareadas = new Map<string, { l: typeof forms[number]; como: "id" | "horario" }>();
+    for (const modo of ["id", "horario"] as const) for (const r of resps) {
+      if (pareadas.has(r.id)) continue;
       const f = porSlug.get(r.formulario)!;
-      const cols = f.colunas_planilha;
-      const iEmail = cols.findIndex((c) => c.origem === "@email");
+      const iEmail = f.colunas_planilha.findIndex((c) => c.origem === "@email");
       const quando = new Date(r.preenchido_em);
       const email = (r.email_registrado || "").toLowerCase();
       const candidatos = forms.filter((l) => l.aba === f.aba_planilha && !usados.has(l.id) && diaBR(l.data!) === diaBR(quando)
         && (iEmail < 0 || !email || String(l.linha[iEmail] || "").trim().toLowerCase() === email));
-      const ids = (IDENT[f.slug] || []).map((k) => ({ k, i: cols.findIndex((c) => c.origem === k), v: normId(valorApp(r.dados[k])) })).filter((x) => x.i >= 0 && x.v);
+      const ids = idsDe(r, f);
       const dist = (l: typeof forms[number]) => Math.abs(l.data!.getTime() - quando.getTime());
-      let achado = candidatos.filter((l) => ids.some((x) => normId(l.linha[x.i]) === x.v)).sort((a, b) => dist(a) - dist(b))[0];
-      let como: Par["como"] = achado ? "id" : null;
-      if (!achado) {
-        achado = candidatos.filter((l) => dist(l) <= 20 * 60e3).sort((a, b) => dist(a) - dist(b))[0];
-        if (achado) como = "horario";
-      }
-      if (achado) usados.add(achado.id);
+      const achado = (modo === "id" ? candidatos.filter((l) => ids.some((x) => normId(l.linha[x.i]) === x.v)) : candidatos.filter((l) => dist(l) <= 20 * 60e3))
+        .sort((a, b) => dist(a) - dist(b))[0];
+      if (achado) { usados.add(achado.id); pareadas.set(r.id, { l: achado, como: modo }); }
+    }
+
+    for (const r of resps) {
+      const f = porSlug.get(r.formulario)!;
+      const cols = f.colunas_planilha;
+      const ids = idsDe(r, f);
+      const achado = pareadas.get(r.id)?.l;
+      const como: Par["como"] = pareadas.get(r.id)?.como ?? null;
 
       const difs: Diferenca[] = [], iguais: string[] = [], comparados: string[] = [];
       if (achado) {
