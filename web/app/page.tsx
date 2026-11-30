@@ -11,7 +11,7 @@ export default function Login() {
   const [carregando, setCarregando] = useState(false);
 
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => { if (data.session) router.replace("/painel"); });
+    sb.auth.getSession().then(async ({ data }) => { if (data.session) { const m = await seguir(data.session.user.id); if (m) setErro(m); } });
   }, [router]);
 
   async function entrar(e: React.FormEvent) {
@@ -25,14 +25,21 @@ export default function Login() {
       setErro(/banned/i.test(error?.message || "") ? "Acesso bloqueado." : "Usuário ou senha incorretos.");
       return;
     }
-    const { data: p } = await sb.from("perfis").select("papel, ativo").eq("id", data.session.user.id).maybeSingle();
-    if (!p || p.papel !== "admin" || !p.ativo) {
+    const msg = await seguir(data.session.user.id);
+    if (msg) { setCarregando(false); setErro(msg); }
+  }
+
+  // Administrador vai para o painel; operador vai para os formulários (se o site estiver liberado para ele).
+  async function seguir(id: string): Promise<string | null> {
+    const { data: p } = await sb.from("perfis").select("*").eq("id", id).maybeSingle();
+    if (!p || !p.ativo) { await sb.auth.signOut({ scope: "local" }); return "Acesso bloqueado."; }
+    if (p.papel === "admin") { router.replace("/painel"); return null; }
+    if (Array.isArray(p.canais) && !p.canais.includes("site")) {
       await sb.auth.signOut({ scope: "local" });
-      setCarregando(false);
-      setErro("Este painel é só para administradores. Operadores usam o aplicativo no celular.");
-      return;
+      return "Seu acesso é só pelo aplicativo no celular. Fale com o administrador para liberar o site.";
     }
-    router.replace("/painel");
+    window.location.replace("/app");
+    return null;
   }
 
   return (
@@ -42,8 +49,8 @@ export default function Login() {
         <p>Central de Produção</p>
       </div>
       <form className="cartao login-cartao" onSubmit={entrar}>
-        <h1>Painel de gestão</h1>
-        <p className="sub">Acessos, respostas e sincronização do aplicativo.</p>
+        <h1>Entrar</h1>
+        <p className="sub">Formulários de produção e painel de gestão. Use o mesmo usuário e senha do aplicativo.</p>
         <label className="campo"><span>Usuário</span>
           <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoCapitalize="none" autoComplete="username" required /></label>
         <label className="campo"><span>Senha</span>

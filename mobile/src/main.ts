@@ -5,6 +5,7 @@ import type { Campo, Formulario, Perfil, RespostaPendente } from "./tipos";
 import { telaPainel, limparCachePainel } from "./painel";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { CANAL, nativo, ditar, ditadoDisponivel, buscarPlacas, bleDisponivel, formatarMac, macValido, soHex } from "./recursos";
 
 /* ------------------------------------------------------------------ */
 /* Estado                                                              */
@@ -12,7 +13,8 @@ import { Capacitor } from "@capacitor/core";
 // A sessão fica salva no aparelho: o login vale até sair, desinstalar o app
 // ou o administrador trocar a senha / bloquear o usuário.
 const sb = createClient(SUPABASE_URL, SUPABASE_CHAVE_PUBLICA, {
-  auth: { persistSession: true, autoRefreshToken: true, storageKey: "cps-sessao" },
+  // No site, usa a mesma sessão do login da página inicial (entra uma vez só).
+  auth: { persistSession: true, autoRefreshToken: true, ...(nativo ? { storageKey: "cps-sessao" } : {}) },
 });
 
 const CHAVE_FILA = "cps-fila";
@@ -116,7 +118,7 @@ function telaLogin(mensagem = "") {
 
 async function carregarPerfil(sessao: Session): Promise<Perfil | null> {
   const { data, error } = await sb.from("perfis")
-    .select("id, nome, usuario, email_sillion, papel, ativo, trocar_senha")
+    .select("*")
     .eq("id", sessao.user.id).maybeSingle();
   if (error) throw error;
   return data as Perfil | null;
@@ -138,7 +140,7 @@ async function iniciarSessao() {
   // Abre na hora com o que já está salvo no aparelho (funciona sem internet)
   // e atualiza perfil e formulários em segundo plano.
   const jaAbriu = !!perfil && perfil.id === sessao.user.id && formularios.length > 0;
-  if (jaAbriu && !perfil!.trocar_senha) telaInicio();
+  if (jaAbriu && !perfil!.trocar_senha && !acessoBloqueado()) telaInicio();
 
   if (navigator.onLine) {
     try {
@@ -152,9 +154,35 @@ async function iniciarSessao() {
   }
   if (!perfil) { telaLogin("Não foi possível carregar seu perfil. Verifique a internet."); return; }
   if (perfil.trocar_senha && navigator.onLine) { telaTrocarSenha(true); return; }
+  const bloqueio = acessoBloqueado();
+  if (bloqueio) { telaSemAcesso(bloqueio); return; }
   // só redesenha se o operador ainda estiver na tela inicial
   if (!jaAbriu || document.querySelector(".tela-inicio")) telaInicio();
   enviarFila();
+}
+
+/* Permissões individuais ------------------------------------------- */
+const ehAdmin = () => perfil?.papel === "admin";
+function produtoLiberado(p: Produto) { return ehAdmin() || !perfil?.produtos || perfil.produtos.includes(p); }
+function acessoBloqueado(): string | null {
+  if (!perfil || ehAdmin() || !perfil.canais) return null;
+  if (!perfil.canais.includes(CANAL)) return CANAL === "site"
+    ? "Seu acesso pelo site não está liberado. Use o aplicativo no celular."
+    : "Seu acesso pelo aplicativo não está liberado. Use o site no navegador.";
+  return null;
+}
+function telaSemAcesso(msg: string) {
+  voltarPara = null;
+  app.innerHTML = `
+    ${cabecalho("")}
+    <main class="conteudo centro">
+      <div class="cartao enviado">
+        <h1>Acesso não liberado</h1>
+        <p class="sub">${esc(msg)} Se precisar, fale com o administrador.</p>
+        <button class="btn btn-secundario" id="btn-sair">Sair</button>
+      </div>
+    </main>`;
+  document.getElementById("btn-sair")!.onclick = () => sair(true);
 }
 
 async function sair(forcado = false, mensagem = "") {
@@ -307,6 +335,8 @@ function telaInicio() {
   voltarPara = null;
   const online = navigator.onLine;
   const extra = formsSemProduto();
+  const prods = (Object.keys(PRODUTOS) as Produto[]).filter(produtoLiberado);
+  const verPainel = ehAdmin() || perfil?.ver_dashboard !== false;
   const blocoProduto = (p: Produto) => {
     const info = PRODUTOS[p], n = formsDoProduto(p).length;
     return `
@@ -331,21 +361,58 @@ function telaInicio() {
       ${resumoFila()}
       <section class="secao-tec">
         <h2 class="rotulo-tec"><span class="mono">01</span> Selecione o produto</h2>
-        ${formularios.length ? `<div class="produtos">${blocoProduto("std")}${blocoProduto("streamax")}</div>` : `<p class="vazio">Nenhum formulário disponível. Conecte-se à internet e abra o app de novo.</p>`}
+        ${prods.length && formularios.length ? `<div class="produtos">${prods.map(blocoProduto).join("")}</div>` : `<p class="vazio">Nenhum formulário liberado para você. Conecte-se à internet e abra de novo, ou fale com o administrador.</p>`}
         ${extra.length ? `<div class="lista-forms lista-extra">${extra.map((f) => htmlItemForm(f)).join("")}</div>` : ""}
       </section>
-      <section class="secao-tec">
-        <h2 class="rotulo-tec"><span class="mono">02</span> Painel da produção</h2>
+      ${!nativo ? `<section class="secao-tec">
+        <h2 class="rotulo-tec"><span class="mono">02</span> Enviar MAC para o celular</h2>
+        <div class="cartao envio-mac">
+          <p class="sub">Copie o MAC no programa do notebook e cole aqui (Ctrl+V). O formulário aberto no celular preenche o MAC sozinho.</p>
+          <input id="mac-notebook" class="mono" placeholder="Cole o MAC aqui" autocomplete="off" />
+          <p class="dica" id="mac-notebook-estado"></p>
+        </div>
+      </section>` : ""}
+      ${verPainel ? `<section class="secao-tec">
+        <h2 class="rotulo-tec"><span class="mono">${nativo ? "02" : "03"}</span> Painel da produção</h2>
         <div id="painel"></div>
-      </section>
+      </section>` : ""}
     </main>`;
   ligarCabecalho();
   app.querySelectorAll<HTMLButtonElement>(".produto").forEach((b) => {
     b.onclick = () => telaProduto(b.dataset.produto as Produto);
   });
   ligarItensForm();
-  telaPainel(document.getElementById("painel")!, sb);
+  const painelEl = document.getElementById("painel"); if (painelEl) telaPainel(painelEl, sb);
+  if (!nativo) ligarEnvioMac();
   const be = document.getElementById("btn-enviar"); if (be) be.onclick = () => enviarFila(true);
+}
+
+/* Site (notebook): envia o MAC colado para o formulário aberto no celular */
+function ligarEnvioMac() {
+  const inp = document.getElementById("mac-notebook") as HTMLInputElement | null;
+  const estado = document.getElementById("mac-notebook-estado");
+  if (!inp || !estado) return;
+  let ultimo = "";
+  const enviar = async (texto: string, automatico: boolean) => {
+    const mac = formatarMac(texto);
+    if (soHex(texto).length !== 12) { if (!automatico) { estado.textContent = "Isso não parece um MAC (12 caracteres de 0-9 e A-F)."; estado.className = "dica erro"; } return; }
+    if (automatico && mac === ultimo) return;
+    estado.textContent = "Enviando…"; estado.className = "dica";
+    const { error } = await sb.from("mac_transferencia").insert({ mac });
+    if (error) { estado.textContent = "Não foi possível enviar. Verifique a internet."; estado.className = "dica erro"; return; }
+    ultimo = mac; inp.value = "";
+    estado.innerHTML = `Enviado <strong class="mono">${esc(mac)}</strong> ${new Date().toLocaleTimeString("pt-BR").slice(0, 5)}. Abra ou volte ao formulário no celular.`;
+    estado.className = "dica ok";
+  };
+  inp.addEventListener("paste", (e) => { const t = e.clipboardData?.getData("text") || ""; e.preventDefault(); enviar(t, false); });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") enviar(inp.value, false); });
+  // Ao voltar para esta aba, lê a área de transferência sozinho (se o navegador permitir).
+  const lerAreaTransferencia = async () => {
+    if (!document.getElementById("mac-notebook") || !navigator.clipboard?.readText) return;
+    try { const t = await navigator.clipboard.readText(); if (soHex(t).length === 12 && t.trim().length <= 20) enviar(t, true); } catch { /* sem permissão */ }
+  };
+  window.addEventListener("focus", lerAreaTransferencia);
+  inp.focus();
 }
 
 function htmlItemForm(f: Formulario, n?: number) {
@@ -398,8 +465,20 @@ function htmlCampo(c: Campo, i: number) {
   const op = c.opcoes || [];
   switch (c.tipo) {
     case "texto":
+      if (c.chave === "mac") {
+        return `<div class="campo campo-mac" data-chave="mac"><label for="${id}">${titulo}</label>
+          <input id="${id}" name="mac" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" />
+          <div class="mac-acoes">
+            ${bleDisponivel() ? `<button type="button" class="btn-mini" data-mac-ble>Buscar por Bluetooth</button>` : ""}
+            ${nativo ? `<span class="mac-escuta" data-mac-escuta>Aguardando MAC do notebook…</span>` : ""}
+          </div>
+          <div class="mac-sugestao" data-mac-sugestao></div>
+          <div class="mac-lista" data-mac-lista></div></div>`;
+      }
+      if (c.chave === "descricao" && ditadoDisponivel()) return campoComMicrofone(c, id, titulo, `<input id="${id}" name="${esc(c.chave)}" autocomplete="off" />`);
       return `<label class="campo" data-chave="${esc(c.chave)}">${titulo}<input id="${id}" name="${esc(c.chave)}" autocomplete="off" /></label>`;
     case "paragrafo":
+      if (ditadoDisponivel()) return campoComMicrofone(c, id, titulo, `<textarea id="${id}" name="${esc(c.chave)}" rows="3"></textarea>`);
       return `<label class="campo" data-chave="${esc(c.chave)}">${titulo}<textarea id="${id}" name="${esc(c.chave)}" rows="3"></textarea></label>`;
     case "lista":
       return `<label class="campo" data-chave="${esc(c.chave)}">${titulo}<select id="${id}" name="${esc(c.chave)}">
@@ -421,6 +500,95 @@ function htmlCampo(c: Campo, i: number) {
         ${corpo}</fieldset>${c.causas ? `<div class="causas" data-causas-de="${esc(c.chave)}"></div>` : ""}`;
     }
   }
+}
+
+const ICONE_MIC = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+function campoComMicrofone(c: Campo, id: string, titulo: string, controle: string) {
+  return `<div class="campo campo-voz" data-chave="${esc(c.chave)}"><label for="${id}">${titulo}</label>
+    <div class="voz-linha">${controle}<button type="button" class="btn-mic" data-mic="${id}" aria-label="Ditar por voz">${ICONE_MIC}</button></div></div>`;
+}
+
+/* Liga o microfone e as ajudas do MAC no formulário aberto. Devolve a função que encerra a escuta. */
+function ligarRecursos(form: HTMLFormElement): () => void {
+  form.querySelectorAll<HTMLButtonElement>("[data-mic]").forEach((b) => {
+    b.onclick = async () => {
+      const alvo = document.getElementById(b.dataset.mic!) as HTMLInputElement | HTMLTextAreaElement;
+      b.classList.add("ouvindo"); b.disabled = true;
+      try {
+        const t = await ditar();
+        if (t) {
+          alvo.value = alvo.value.trim() ? `${alvo.value.trim()} ${t}` : t.charAt(0).toUpperCase() + t.slice(1);
+          alvo.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } catch (e: any) { aviso(e?.message || "Não foi possível usar o microfone.", "erro"); }
+      finally { b.classList.remove("ouvindo"); b.disabled = false; }
+    };
+  });
+
+  const mac = form.querySelector<HTMLInputElement>('input[name="mac"]');
+  if (!mac) return () => {};
+  const bloco = mac.closest(".campo") as HTMLElement;
+  const preencher = (v: string, origem: string) => {
+    mac.value = formatarMac(v); bloco.classList.remove("invalido");
+    mac.dispatchEvent(new Event("input", { bubbles: true }));
+    aviso(`MAC preenchido ${origem}.`);
+  };
+  mac.addEventListener("input", (e) => {
+    if ((e as InputEvent).inputType === undefined) return; // preenchido pelo app
+    const pos = mac.selectionStart === mac.value.length; const f = formatarMac(mac.value);
+    if (mac.value !== f) { mac.value = f; if (pos) mac.setSelectionRange(f.length, f.length); }
+  });
+  mac.addEventListener("blur", () => { if (mac.value) bloco.classList.toggle("invalido", !macValido(mac.value)); });
+
+  // Bluetooth: lista as placas por perto, a mais próxima primeiro
+  const lista = bloco.querySelector<HTMLElement>("[data-mac-lista]")!;
+  const bBle = bloco.querySelector<HTMLButtonElement>("[data-mac-ble]");
+  if (bBle) bBle.onclick = async () => {
+    bBle.disabled = true; bBle.textContent = "Procurando…"; lista.innerHTML = "";
+    try {
+      const placas = (await buscarPlacas(5)).slice(0, 8);
+      lista.innerHTML = placas.length ? placas.map((p, i) => `<button type="button" class="mac-item" data-mac="${p.mac}">
+          <span class="mono">${p.mac}</span><span>${esc(p.nome || "sem nome")}</span><small>${i === 0 ? "mais perto · " : ""}${p.rssi} dBm</small></button>`).join("")
+        : `<p class="dica">Nenhum aparelho Bluetooth encontrado. Confira se a placa está ligada.</p>`;
+      lista.querySelectorAll<HTMLButtonElement>(".mac-item").forEach((x) => { x.onclick = () => { preencher(x.dataset.mac!, "pelo Bluetooth"); lista.innerHTML = ""; }; });
+    } catch (e: any) { lista.innerHTML = `<p class="dica erro">${esc(e?.message || "Não foi possível usar o Bluetooth.")}</p>`; }
+    finally { bBle.disabled = false; bBle.textContent = "Buscar por Bluetooth"; }
+  };
+
+  // Histórico: MAC já registrado para o ID digitado
+  const sug = bloco.querySelector<HTMLElement>("[data-mac-sugestao]")!;
+  const idCampo = form.querySelector<HTMLInputElement>('input[name="id_rastr"]');
+  let ultimoId = "";
+  if (idCampo) idCampo.addEventListener("blur", async () => {
+    const id = idCampo.value.replace(/\D/g, "");
+    if (id.length < 4 || id === ultimoId || mac.value) return;
+    ultimoId = id;
+    const { data } = await sb.rpc("mac_por_id", { p_id: id });
+    if (data && !mac.value) {
+      sug.innerHTML = `<button type="button" class="mac-item"><span>Histórico do ID ${esc(id)}:</span><span class="mono">${esc(data)}</span><small>tocar para usar</small></button>`;
+      sug.querySelector("button")!.onclick = () => { preencher(String(data), "pelo histórico do ID"); sug.innerHTML = ""; };
+    }
+  });
+
+  // Notebook -> celular: pega o MAC enviado pelo site nos últimos 10 minutos
+  if (!nativo) return () => {};
+  const escuta = bloco.querySelector<HTMLElement>("[data-mac-escuta]");
+  const abertoEm = Date.now();
+  let parado = false;
+  const verificar = async () => {
+    if (parado || mac.value || !navigator.onLine || document.hidden) return;
+    const desde = new Date(Math.max(abertoEm - 10 * 60e3, Date.now() - 10 * 60e3)).toISOString();
+    const { data } = await sb.from("mac_transferencia").select("id, mac").is("usado_em", null)
+      .gte("criado_em", desde).order("criado_em", { ascending: false }).limit(1);
+    const item = data?.[0];
+    if (item && !mac.value && !parado) {
+      await sb.from("mac_transferencia").update({ usado_em: new Date().toISOString() }).eq("id", item.id);
+      preencher(item.mac, "pelo notebook");
+    }
+  };
+  const t = setInterval(() => { verificar(); if (escuta) escuta.style.visibility = mac.value ? "hidden" : ""; }, 2500);
+  verificar();
+  return () => { parado = true; clearInterval(t); };
 }
 
 function lerValor(form: HTMLFormElement, c: Campo): string | string[] {
@@ -504,8 +672,10 @@ function telaFormulario(f: Formulario, voltar?: () => void) {
   const destino = voltar || (prod ? () => telaProduto(prod) : () => telaInicio());
   // Ao sair de um formulário já começado, confirma antes de descartar o que foi preenchido.
   let alterado = false;
+  let pararRecursos: () => void = () => {};
   voltarPara = () => {
     if (alterado && !confirm("Sair sem enviar? O que foi preenchido neste formulário será perdido.")) return;
+    pararRecursos();
     destino();
   };
   app.innerHTML = `
@@ -539,6 +709,7 @@ function telaFormulario(f: Formulario, voltar?: () => void) {
     };
   });
   form.addEventListener("input", () => { alterado = true; });
+  pararRecursos = ligarRecursos(form);
   const estadoCausas = new Map<string, Map<string, EstadoCausa>>();
   for (const c of f.campos) if (c.causas) { const m = new Map<string, EstadoCausa>(); estadoCausas.set(c.chave, m); ligarCausas(form, c, m); }
   form.addEventListener("change", (ev) => {
@@ -563,15 +734,24 @@ function telaFormulario(f: Formulario, voltar?: () => void) {
         if (r.valores.length) dados[c.causa_chave] = r.valores;
       }
     }
+    const campoMac = form.querySelector<HTMLInputElement>('input[name="mac"]');
+    if (!primeiroErro && campoMac && campoMac.value && !macValido(campoMac.value)) {
+      const b = campoMac.closest(".campo") as HTMLElement; b.classList.add("invalido");
+      b.scrollIntoView({ behavior: "smooth", block: "center" });
+      aviso("O MAC precisa ter 12 caracteres (0-9 e A-F).", "erro");
+      return;
+    }
+    if (dados.mac && typeof dados.mac === "string") dados.mac = formatarMac(dados.mac);
     if (primeiroErro) {
       primeiroErro.scrollIntoView({ behavior: "smooth", block: "center" });
       aviso("Preencha os campos obrigatórios.", "erro");
       return;
     }
+    pararRecursos();
     const item: RespostaPendente = {
       id_cliente: uuid(), formulario: f.slug, titulo: f.titulo,
       usuario_id: perfil!.id, email_registrado: perfil!.email_sillion,
-      preenchido_em: new Date().toISOString(), dados, tentativas: 0,
+      preenchido_em: new Date().toISOString(), dados, tentativas: 0, canal: CANAL,
     };
     salvarFila([...fila(), item]);
     telaEnviado(f, destino);
@@ -611,9 +791,11 @@ async function enviarFila(manual = false) {
     const { data } = await sb.auth.getSession();
     if (!data.session) { await sair(true, "Sua sessão terminou. Entre de novo."); return; }
     for (const item of pendentes) {
+      if (item.sem_permissao && !manual) continue;
       const { error } = await sb.from("respostas").insert({
         id_cliente: item.id_cliente, formulario: item.formulario, usuario_id: item.usuario_id,
         email_registrado: item.email_registrado, preenchido_em: item.preenchido_em, dados: item.dados,
+        canal: item.canal || "app",
       });
       if (!error || error.code === "23505") { // 23505 = já enviada antes
         salvarFila(fila().filter((x) => x.id_cliente !== item.id_cliente));
@@ -621,9 +803,15 @@ async function enviarFila(manual = false) {
       } else {
         const f = fila().map((x) => x.id_cliente === item.id_cliente ? { ...x, tentativas: x.tentativas + 1, ultimo_erro: error.message } : x);
         salvarFila(f);
-        if (/JWT|token|permission|row-level/i.test(error.message)) {
+        if (/JWT|token/i.test(error.message)) {
           await sair(true, "Sua sessão terminou ou o acesso foi bloqueado. Entre de novo.");
           return;
+        }
+        if (/row-level|permission/i.test(error.message)) {
+          // formulário não liberado para este usuário (ou acesso bloqueado): guarda e segue com as outras
+          salvarFila(fila().map((x) => x.id_cliente === item.id_cliente ? { ...x, sem_permissao: true } : x));
+          aviso(`"${item.titulo}" não está liberado para você. Fale com o administrador.`, "erro");
+          continue;
         }
         break; // erro de rede: tenta depois
       }

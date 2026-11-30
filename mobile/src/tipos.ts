@@ -29,6 +29,10 @@ export interface Perfil {
   papel: "admin" | "operador";
   ativo: boolean;
   trocar_senha: boolean;
+  // Permissões individuais (definidas no painel). Ausentes em versões antigas do banco = tudo liberado.
+  produtos?: string[];
+  canais?: string[];
+  ver_dashboard?: boolean;
 }
 
 export interface RespostaPendente {
@@ -41,4 +45,6 @@ export interface RespostaPendente {
   dados: Record<string, string | string[]>;
   tentativas: number;
   ultimo_erro?: string;
+  canal?: "app" | "site";
+  sem_permissao?: boolean;
 }

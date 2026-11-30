@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
   if (acao === "listar") {
     const { data, error } = await servico
       .from("perfis")
-      .select("id, nome, usuario, email_sillion, papel, ativo, trocar_senha, criado_em, atualizado_em")
+      .select("id, nome, usuario, email_sillion, papel, ativo, trocar_senha, criado_em, atualizado_em, produtos, canais, ver_dashboard")
       .order("nome");
     if (error) return resposta({ erro: error.message }, 500);
     // último acesso
@@ -55,6 +55,16 @@ Deno.serve(async (req) => {
     const ultimo = new Map((lista?.users || []).map((u) => [u.id, u.last_sign_in_at]));
     return resposta({ usuarios: (data || []).map((p) => ({ ...p, ultimo_acesso: ultimo.get(p.id) || null })) });
   }
+
+  // Permissões individuais: só valores conhecidos
+  const lista = (v: unknown, validos: string[]) => Array.isArray(v) ? [...new Set(v.map(String))].filter((x) => validos.includes(x)) : null;
+  const permissoes = () => {
+    const p: Record<string, unknown> = {};
+    const pr = lista(corpo.produtos, ["std", "streamax"]); if (pr) p.produtos = pr;
+    const ca = lista(corpo.canais, ["app", "site"]); if (ca) p.canais = ca;
+    if (typeof corpo.ver_dashboard === "boolean") p.ver_dashboard = corpo.ver_dashboard;
+    return p;
+  };
 
   if (acao === "criar") {
     const nome = String(corpo.nome || "").trim();
@@ -78,7 +88,7 @@ Deno.serve(async (req) => {
     }
     const { error: erroPerfil } = await servico.from("perfis").insert({
       id: criado.user.id, nome, usuario, email_sillion: email, papel,
-      trocar_senha: corpo.trocar_senha === false ? false : true,
+      trocar_senha: corpo.trocar_senha === false ? false : true, ...permissoes(),
     });
     if (erroPerfil) {
       await servico.auth.admin.deleteUser(criado.user.id);
@@ -98,6 +108,7 @@ Deno.serve(async (req) => {
     if (typeof corpo.email_sillion === "string") mudancas.email_sillion = corpo.email_sillion.trim().toLowerCase() || null;
     if (corpo.papel === "admin" || corpo.papel === "operador") mudancas.papel = corpo.papel;
     if (typeof corpo.ativo === "boolean") mudancas.ativo = corpo.ativo;
+    Object.assign(mudancas, permissoes());
 
     let encerrar = false;
     if (typeof corpo.senha === "string" && corpo.senha) {

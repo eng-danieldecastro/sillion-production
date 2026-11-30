@@ -15,6 +15,7 @@ type Formulario = { slug: string; titulo: string; aba_planilha: string; campos: 
 type Usuario = {
   id: string; nome: string; usuario: string; email_sillion: string | null; papel: "admin" | "operador";
   ativo: boolean; trocar_senha: boolean; criado_em: string; ultimo_acesso: string | null;
+  produtos?: string[]; canais?: string[]; ver_dashboard?: boolean;
 };
 type Resposta = {
   id: string; formulario: string; preenchido_em: string; recebido_em: string; dados: Record<string, string | string[]>;
@@ -61,6 +62,7 @@ export default function Painel() {
       <header className="topo">
         <div className="topo-marca"><img src="/logo.png" alt="Sillion" /><span>Central de Produção</span></div>
         <div className="topo-quem">
+          <a className="btn-link claro" href="/app">Responder formulários</a>
           <span>{eu?.nome}</span>
           <button className="btn-link claro" onClick={async () => { await sb.auth.signOut({ scope: "local" }); router.replace("/"); }}>Sair</button>
         </div>
@@ -133,12 +135,17 @@ function Usuarios({ euId }: { euId: string }) {
       <input className="busca" placeholder="Buscar por nome, usuário ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} />
       <div className="tabela-caixa">
         <table className="tabela">
-          <thead><tr><th>Nome</th><th>Usuário</th><th>E-mail Sillion</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead>
+          <thead><tr><th>Nome</th><th>Usuário</th><th>E-mail Sillion</th><th>Perfil</th><th>Acesso</th><th>Situação</th><th>Último acesso</th><th></th></tr></thead>
           <tbody>
             {filtrada.map((u) => (
               <tr key={u.id} className={u.ativo ? "" : "inativo"}>
                 <td>{u.nome}</td><td><code>{u.usuario}</code></td><td>{u.email_sillion || <span className="fraco">não informado</span>}</td>
                 <td><span className={`selo ${u.papel}`}>{u.papel === "admin" ? "Administrador" : "Operador"}</span></td>
+                <td className="fraco">{u.papel === "admin" ? "Tudo" : [
+                  (u.produtos || ["std", "streamax"]).map((p) => p === "std" ? "STD" : "Streamax").join(" + "),
+                  (u.canais || ["app", "site"]).map((c) => c === "app" ? "App" : "Site").join(" + "),
+                  u.ver_dashboard === false ? "sem dashboard" : "dashboard",
+                ].join(" · ")}</td>
                 <td>{u.ativo ? (u.trocar_senha ? <span className="selo aviso">Senha provisória</span> : <span className="selo ok">Ativo</span>) : <span className="selo erro">Bloqueado</span>}</td>
                 <td>{fmt(u.ultimo_acesso)}</td>
                 <td className="acoes-linha">
@@ -148,7 +155,7 @@ function Usuarios({ euId }: { euId: string }) {
                 </td>
               </tr>
             ))}
-            {!filtrada.length && <tr><td colSpan={7} className="vazio">Nenhum usuário encontrado.</td></tr>}
+            {!filtrada.length && <tr><td colSpan={8} className="vazio">Nenhum usuário encontrado.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -171,18 +178,26 @@ function FormUsuario({ usuario, euId, onFechar, onSalvo }: {
   const [login, setLogin] = useState(usuario?.usuario || "");
   const [email, setEmail] = useState(usuario?.email_sillion || "");
   const [papel, setPapel] = useState<"admin" | "operador">(usuario?.papel || "operador");
+  const [produtos, setProdutos] = useState<string[]>(usuario?.produtos || ["std", "streamax"]);
+  const [canais, setCanais] = useState<string[]>(usuario?.canais || ["app", "site"]);
+  const [verDash, setVerDash] = useState<boolean>(usuario?.ver_dashboard ?? true);
+  const alternar = (lista: string[], v: string, set: (x: string[]) => void) => set(lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
 
   async function salvar(e: React.FormEvent) {
-    e.preventDefault(); setErro(""); setSalvando(true);
+    e.preventDefault(); setErro("");
+    if (papel === "operador" && !produtos.length) { setErro("Marque pelo menos um produto (STD ou Streamax)."); return; }
+    if (papel === "operador" && !canais.length) { setErro("Marque onde a pessoa pode responder (aplicativo ou site)."); return; }
+    setSalvando(true);
+    const permissoes = { produtos, canais, ver_dashboard: verDash };
     try {
       if (novo) {
         const senha = gerarSenha();
-        await adminUsuarios({ acao: "criar", nome, usuario: login, email_sillion: email, papel, senha });
+        await adminUsuarios({ acao: "criar", nome, usuario: login, email_sillion: email, papel, senha, ...permissoes });
         onSalvo({ usuario: login.trim().toLowerCase(), senha });
       } else {
-        await adminUsuarios({ acao: "atualizar", id: usuario!.id, nome, email_sillion: email, papel });
+        await adminUsuarios({ acao: "atualizar", id: usuario!.id, nome, email_sillion: email, papel, ...permissoes });
         onSalvo();
       }
     } catch (e: any) { setErro(e.message); setSalvando(false); }
@@ -201,9 +216,21 @@ function FormUsuario({ usuario, euId, onFechar, onSalvo }: {
           <small>Vai na coluna "Endereço de e-mail" da planilha. O dashboard usa esse e-mail para mostrar o nome do técnico.</small></label>
         <label className="campo"><span>Perfil</span>
           <select value={papel} onChange={(e) => setPapel(e.target.value as any)} disabled={usuario?.id === euId}>
-            <option value="operador">Operador (só responde formulários no app)</option>
-            <option value="admin">Administrador (acessa este painel)</option>
+            <option value="operador">Operador (só responde formulários)</option>
+            <option value="admin">Administrador (acessa este painel e tudo do app)</option>
           </select></label>
+        {papel === "operador" && (
+          <div className="permissoes">
+            <div className="perm-grupo"><span>Formulários que pode responder</span>
+              <label className="ed-chave"><input type="checkbox" checked={produtos.includes("std")} onChange={() => alternar(produtos, "std", setProdutos)} /> STD (Triagem, Manutenção e RST_MINI)</label>
+              <label className="ed-chave"><input type="checkbox" checked={produtos.includes("streamax")} onChange={() => alternar(produtos, "streamax", setProdutos)} /> Streamax (Triagem e Manutenção, Movimentação)</label></div>
+            <div className="perm-grupo"><span>Onde pode responder</span>
+              <label className="ed-chave"><input type="checkbox" checked={canais.includes("app")} onChange={() => alternar(canais, "app", setCanais)} /> Aplicativo no celular</label>
+              <label className="ed-chave"><input type="checkbox" checked={canais.includes("site")} onChange={() => alternar(canais, "site", setCanais)} /> Site no navegador (notebook)</label></div>
+            <div className="perm-grupo"><span>Painel da produção</span>
+              <label className="ed-chave"><input type="checkbox" checked={verDash} onChange={(e) => setVerDash(e.target.checked)} /> Pode ver o dashboard</label></div>
+          </div>
+        )}
         {novo && <p className="sub">Uma senha provisória será gerada. No primeiro acesso, o app pede para a pessoa criar a própria senha.</p>}
         <p className="erro">{erro}</p>
         <div className="modal-acoes">

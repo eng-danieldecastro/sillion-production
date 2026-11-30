@@ -161,3 +161,9 @@ input:disabled, select:disabled { background: #f4f4f2; color: var(--texto-2); }
 .tabela.comparativo { background: #fff; border: 1px solid var(--borda); border-radius: 10px; }
 .tabela.comparativo tr.dif td { background: #fdf3f3; }
 .tabela.comparativo td:first-child { color: var(--texto-2); width: 28%; }
+
+/* Permissões do usuário */
+.permissoes { display: grid; gap: 14px; border: 1px solid var(--borda); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.perm-grupo { display: grid; gap: 8px; }
+.perm-grupo > span { font-size: .82rem; font-weight: 600; color: var(--texto-2); text-transform: uppercase; letter-spacing: .04em; }
+.perm-grupo .ed-chave { font-weight: 500; }
