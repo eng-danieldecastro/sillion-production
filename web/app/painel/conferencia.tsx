@@ -185,7 +185,7 @@ export default function Conferencia() {
       p.como === "id" ? "Identificador" : p.como === "horario" ? "Horário" : "", p.forms?.carimbo || "",
       p.difs.map((x) => `${x.campo}: app "${x.app}" / Forms "${x.forms}"`).join(" | "),
       p.causas.map((c) => `${c.falha}: ${c.sub}`).join(" | "),
-      p.causas.filter((c) => c.citada !== null).map((c) => `${c.sub}: ${c.citada ? "sim" : "não"}`).join(" | "),
+      p.forms ? p.causas.filter((c) => c.citada !== null).map((c) => `${c.sub}: ${c.citada ? "sim" : "não"}`).join(" | ") : "",
     ]);
     for (const x of soForms) linhas.push([ "", x.email, x.f.titulo, x.ident, "Só no Forms", "", x.l.carimbo, "", "", "" ]);
     const csv = [cab, ...linhas].map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\r\n");
@@ -242,8 +242,9 @@ export default function Conferencia() {
                   <td>{situacao(p)}{p.como === "horario" && <div className="fraco">achada pelo horário</div>}</td>
                   <td className="nowrap">{p.forms?.carimbo.slice(0, 16) || "—"}</td>
                   <td>{p.difs.map((x) => x.campo).join(", ") || (p.forms ? "—" : "")}</td>
-                  <td>{p.causas.filter((c) => c.citada !== null).map((c) => (
+                  <td>{p.forms && p.causas.filter((c) => c.citada !== null).map((c) => (
                     <div key={c.falha + c.sub}><span className={`selo ${c.citada ? "ok" : "erro"}`}>{c.citada ? "Citada" : "Não citada"}</span> {c.sub}</div>))}
+                    {!p.forms && p.causas.some((c) => c.citada !== null) && <div className="fraco">{p.causas.filter((c) => c.citada !== null).map((c) => c.sub).join(", ")}</div>}
                     {p.causas.some((c) => c.citada === null) && <div className="fraco">causa não identificada no app</div>}
                   </td>
                 </tr>
