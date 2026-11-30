@@ -6,6 +6,7 @@
 //  - pulso:     mantém o projeto ativo
 //  - externo:   guarda o resumo de câmeras e fornecedores usado no dashboard do app
 //  - cameras_xlsx: recebe o arquivo .xlsx da planilha RMA (câmeras) e guarda o resumo
+//  - forms_origem: linhas do Google Forms (planilhas antigas) desde o início da conferência App x Forms
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { resumoCameras } from "./cameras.ts";
@@ -130,6 +131,37 @@ Deno.serve(async (req) => {
       aba, linhas_planilha: linhas.length, novas: novas.length, removidas, status: "OK",
     });
     return resposta({ ok: true, aba, linhas: linhas.length, novas: novas.length, removidas });
+  }
+
+  if (acao === "forms_origem") {
+    // corpo: { aba, colunas: [...], linhas: [[...], ...] } — todas as linhas da aba desde o início da conferência
+    const aba = String(corpo.aba || "");
+    const linhas: unknown[][] = Array.isArray(corpo.linhas) ? corpo.linhas : [];
+    if (!aba) return resposta({ erro: "aba obrigatória" }, 400);
+    const agora = new Date().toISOString();
+    if (Array.isArray(corpo.colunas)) {
+      await servico.from("forms_cabecalhos").upsert({ aba, colunas: corpo.colunas, atualizado_em: agora });
+    }
+    const porHash = new Map<string, unknown[]>();
+    for (const l of linhas) porHash.set(await sha256(JSON.stringify(l)), l);
+    const { data: exist, error } = await servico.from("forms_linhas").select("id, hash, removida_em").eq("aba", aba).limit(20000);
+    if (error) return resposta({ erro: error.message }, 500);
+    const existentes = new Map((exist || []).map((r) => [r.hash, r]));
+    const novas = [...porHash.entries()].filter(([h]) => !existentes.has(h))
+      .map(([h, l]) => ({ aba, hash: h, carimbo: String(l[0] ?? ""), linha: l }));
+    for (let i = 0; i < novas.length; i += 500) {
+      const { error: e } = await servico.from("forms_linhas").insert(novas.slice(i, i + 500));
+      if (e) return resposta({ erro: e.message }, 500);
+    }
+    const vistas = [...existentes.values()].filter((r) => porHash.has(r.hash)).map((r) => r.id);
+    for (let i = 0; i < vistas.length; i += 500) {
+      await servico.from("forms_linhas").update({ visto_ultimo_em: agora, removida_em: null }).in("id", vistas.slice(i, i + 500));
+    }
+    const sumiram = [...existentes.values()].filter((r) => !r.removida_em && !porHash.has(r.hash)).map((r) => r.id);
+    for (let i = 0; i < sumiram.length; i += 500) {
+      await servico.from("forms_linhas").update({ removida_em: agora }).in("id", sumiram.slice(i, i + 500));
+    }
+    return resposta({ ok: true, aba, linhas: linhas.length, novas: novas.length, removidas: sumiram.length });
   }
 
   if (acao === "externo") {

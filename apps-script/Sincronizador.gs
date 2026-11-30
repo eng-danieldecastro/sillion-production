@@ -26,6 +26,7 @@ const CFG = {
 
   // Origem dos Google Forms atuais -> aba desta planilha
   ID_CENTRAL_GERAL: "10KYgfQSOTlVXRZ-SGagLe2SxEwQqJZAi8SsARPUvSOI",   // esta planilha (destino da cópia do Forms)
+  CONFERENCIA_DESDE: "2026-11-30",   // conferência App x Forms: envia ao Supabase as linhas do Forms a partir desta data
 
   ORIGENS_FORMS: [
     { id: "1zqpc_Q2D1EybHLWzJvL83M_hJU9WmqZgkR_93v3gZN8",                   // Central Produção
@@ -216,6 +217,38 @@ function backupDiario() {
     const r = chamar_({ acao: "backup", aba: nome, colunas: colunas, linhas: linhas, completo: true });
     Logger.log(nome + ": " + r.linhas + " linhas, " + r.novas + " novas, " + r.removidas + " removidas/alteradas");
   });
+  try { enviarFormsConferencia_(); } catch (e) { console.error("conferência App x Forms: " + e); }
+}
+
+/* Conferência App x Forms: lê (só leitura) as planilhas antigas dos Google Forms e envia ao
+ * Supabase as linhas a partir de CFG.CONFERENCIA_DESDE. O painel compara com o que veio do app. */
+function enviarFormsConferencia_() {
+  const desde = CFG.CONFERENCIA_DESDE;
+  if (!desde) return;
+  CFG.ORIGENS_FORMS.forEach(function (o) {
+    let ss;
+    try { ss = SpreadsheetApp.openById(o.id); } catch (e) { console.error("conferência: não abriu " + o.id + ": " + e); return; }
+    Object.keys(o.abas).forEach(function (nomeOrigem) {
+      const aba = ss.getSheetByName(nomeOrigem);
+      if (!aba || aba.getLastRow() < 2) return;
+      const dados = aba.getRange(1, 1, aba.getLastRow(), aba.getLastColumn()).getDisplayValues();
+      const colunas = dados.shift();
+      const linhas = dados
+        .filter(function (l) { return dataIso_(l[0]) >= desde; })
+        .map(function (l) { let n = l.length; while (n > 0 && String(l[n - 1]).trim() === "") n--; return l.slice(0, n); });
+      try {
+        const r = chamar_({ acao: "forms_origem", aba: o.abas[nomeOrigem], colunas: colunas, linhas: linhas });
+        Logger.log("Conferência " + nomeOrigem + ": " + r.linhas + " linhas, " + r.novas + " novas");
+      } catch (e) { console.error("conferência " + nomeOrigem + ": " + e); }
+    });
+  });
+}
+
+/* "dd/MM/yyyy HH:mm:ss" -> "yyyy-MM-dd" ("" se não for data) */
+function dataIso_(t) {
+  const m = String(t).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return "";
+  return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
 }
 
 /* ------------------------------------------------------------------ */
