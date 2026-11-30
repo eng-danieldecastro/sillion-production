@@ -14,7 +14,7 @@ import { CANAL, nativo, ditar, ditadoDisponivel, buscarPlacas, bleDisponivel, fo
 // ou o administrador trocar a senha / bloquear o usuário.
 const sb = createClient(SUPABASE_URL, SUPABASE_CHAVE_PUBLICA, {
   // No site, usa a mesma sessão do login da página inicial (entra uma vez só).
-  auth: { persistSession: true, autoRefreshToken: true, ...(nativo ? { storageKey: "cps-sessao" } : {}) },
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: nativo ? "cps-sessao" : "cps-painel" },
 });
 
 const CHAVE_FILA = "cps-fila";
