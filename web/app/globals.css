@@ -152,3 +152,12 @@ input:disabled, select:disabled { background: #f4f4f2; color: var(--texto-2); }
   .grade-2 { grid-template-columns: 1fr; }
 }
 .ed-subs > .btn-link { justify-self: start; }
+
+/* Conferência App x Forms */
+.ind-pct { font-size: .85rem; font-weight: 600; color: var(--texto-2); margin-left: 8px; letter-spacing: 0; }
+.tabela tr.clicavel { cursor: pointer; }
+.tabela tr.clicavel:hover td { background: #fafaf8; }
+.tabela tr.detalhe > td { background: #fafaf8; padding: 14px 18px; }
+.tabela.comparativo { background: #fff; border: 1px solid var(--borda); border-radius: 10px; }
+.tabela.comparativo tr.dif td { background: #fdf3f3; }
+.tabela.comparativo td:first-child { color: var(--texto-2); width: 28%; }

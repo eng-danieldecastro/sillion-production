@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sb, adminUsuarios } from "@/lib/supabase";
+import Conferencia from "./conferencia";
 
 /* ------------------------------------------------------------------ */
 /* Tipos                                                               */
@@ -20,7 +21,7 @@ type Resposta = {
   planilha_sincronizada_em: string | null; planilha_erro: string | null; usuario_id: string;
   perfis?: { nome: string } | null;
 };
-type Aba = "usuarios" | "respostas" | "formularios" | "sincronizacao" | "simulacao";
+type Aba = "usuarios" | "respostas" | "conferencia" | "formularios" | "sincronizacao" | "simulacao";
 
 const fmt = (iso?: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const valorTexto = (v: unknown) => Array.isArray(v) ? v.join(", ") : String(v ?? "");
@@ -51,7 +52,7 @@ export default function Painel() {
   if (!pronto) return <div className="carregando">Carregando…</div>;
 
   const abas: [Aba, string][] = [
-    ["usuarios", "Usuários"], ["respostas", "Respostas"], ["formularios", "Formulários"],
+    ["usuarios", "Usuários"], ["respostas", "Respostas"], ["conferencia", "Conferência App x Forms"], ["formularios", "Formulários"],
     ["sincronizacao", "Planilha e backup"], ["simulacao", "Simulação"],
   ];
 
@@ -72,6 +73,7 @@ export default function Painel() {
       <main className="conteudo">
         {aba === "usuarios" && <Usuarios euId={eu!.id} />}
         {aba === "respostas" && <Respostas formularios={formularios} />}
+        {aba === "conferencia" && <Conferencia />}
         {aba === "formularios" && <Formularios formularios={formularios} onSalvo={setFormularios} />}
         {aba === "sincronizacao" && <Sincronizacao />}
         {aba === "simulacao" && <Simulacao formularios={formularios} />}
