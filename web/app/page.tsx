@@ -34,6 +34,7 @@ export default function Login() {
     const { data: p } = await sb.from("perfis").select("*").eq("id", id).maybeSingle();
     if (!p || !p.ativo) { await sb.auth.signOut({ scope: "local" }); return "Acesso bloqueado."; }
     if (p.papel === "admin") { router.replace("/painel"); return null; }
+    if (p.papel === "supervisor") { router.replace("/dashboard"); return null; }
     if (Array.isArray(p.canais) && !p.canais.includes("site")) {
       await sb.auth.signOut({ scope: "local" });
       return "Seu acesso é só pelo aplicativo no celular. Fale com o administrador para liberar o site.";

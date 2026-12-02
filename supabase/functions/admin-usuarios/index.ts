@@ -70,7 +70,7 @@ Deno.serve(async (req) => {
     const nome = String(corpo.nome || "").trim();
     const usuario = normalizarUsuario(String(corpo.usuario || ""));
     const senha = String(corpo.senha || "");
-    const papel = corpo.papel === "admin" ? "admin" : "operador";
+    const papel = corpo.papel === "admin" || corpo.papel === "supervisor" ? corpo.papel : "operador";
     const email = String(corpo.email_sillion || "").trim().toLowerCase() || null;
     if (!nome || !/^[a-z0-9._-]{3,40}$/.test(usuario)) {
       return resposta({ erro: "Informe nome e um usuário com 3 a 40 letras, números, ponto, hífen ou sublinhado." }, 400);
@@ -100,13 +100,13 @@ Deno.serve(async (req) => {
   if (acao === "atualizar") {
     const id = String(corpo.id || "");
     if (!id) return resposta({ erro: "id obrigatório" }, 400);
-    if (id === quem.user.id && (corpo.ativo === false || corpo.papel === "operador")) {
+    if (id === quem.user.id && (corpo.ativo === false || (typeof corpo.papel === "string" && corpo.papel !== "admin"))) {
       return resposta({ erro: "Você não pode bloquear nem rebaixar a sua própria conta." }, 400);
     }
     const mudancas: Record<string, unknown> = { atualizado_em: new Date().toISOString() };
     if (typeof corpo.nome === "string") mudancas.nome = corpo.nome.trim();
     if (typeof corpo.email_sillion === "string") mudancas.email_sillion = corpo.email_sillion.trim().toLowerCase() || null;
-    if (corpo.papel === "admin" || corpo.papel === "operador") mudancas.papel = corpo.papel;
+    if (corpo.papel === "admin" || corpo.papel === "supervisor" || corpo.papel === "operador") mudancas.papel = corpo.papel;
     if (typeof corpo.ativo === "boolean") mudancas.ativo = corpo.ativo;
     Object.assign(mudancas, permissoes());
 
