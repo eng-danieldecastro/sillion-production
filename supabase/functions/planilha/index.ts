@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
     let de = 0;
     for (;;) {
       const { data, error } = await servico.from("backup_linhas")
-        .select("id, hash, removida_em").eq("aba", aba).range(de, de + 999);
+        .select("id, hash, removida_em").eq("aba", aba).order("id").range(de, de + 999);
       if (error) return resposta({ erro: error.message }, 500);
       for (const r of data || []) existentes.set(r.hash, { id: r.id, removida_em: r.removida_em });
       if (!data || data.length < 1000) break;
@@ -107,7 +107,8 @@ Deno.serve(async (req) => {
     const novas = [...porHash.entries()].filter(([h]) => !existentes.has(h))
       .map(([h, linha]) => ({ aba, hash: h, linha }));
     for (let i = 0; i < novas.length; i += 500) {
-      const { error } = await servico.from("backup_linhas").insert(novas.slice(i, i + 500));
+      // sem duplicar se outra execução já gravou a mesma linha
+      const { error } = await servico.from("backup_linhas").upsert(novas.slice(i, i + 500), { onConflict: "aba,hash", ignoreDuplicates: true });
       if (error) return resposta({ erro: error.message }, 500);
     }
 

@@ -28,6 +28,7 @@ const CFG = {
   ID_CENTRAL_GERAL: "10KYgfQSOTlVXRZ-SGagLe2SxEwQqJZAi8SsARPUvSOI",   // esta planilha (destino da cópia do Forms)
   CONFERENCIA_DESDE: "2026-11-30",   // conferência App x Forms: envia ao Supabase as linhas do Forms a partir desta data
 
+  COPIAR_FORMS: false,
   ORIGENS_FORMS: [
     { id: "1zqpc_Q2D1EybHLWzJvL83M_hJU9WmqZgkR_93v3gZN8",                   // Central Produção
       abas: { "Registro_Placas_Danificadas": "Registro_Placas_Danificadas",
@@ -144,6 +145,9 @@ function valorColuna_(origem, resp) {
 /* 2. Google Forms atuais -> planilha (em paralelo)                    */
 /* ------------------------------------------------------------------ */
 function copiarRespostaForms(e) {
+  // Pedido de Dan (02/12/2026): durante o teste, o Google Forms grava só na planilha antiga.
+  // A Central Geral recebe apenas o que vem do aplicativo. Para voltar a copiar, troque para true.
+  if (!CFG.COPIAR_FORMS) return;
   try {
     const origemId = e.source.getId();
     const nomeOrigem = e.range.getSheet().getName();
