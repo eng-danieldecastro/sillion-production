@@ -22,6 +22,7 @@ const SEM_COMPONENTE = new Set(["PLACA SEM FALHA", "NAO POSSUI MANUTENCAO"]);
 const componentesTrocados = (t: Triagem) => (t.man?.resultado === "reparada" ? t.man.componentes.filter((c) => !SEM_COMPONENTE.has(chave(c))) : []);
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const media = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+const horas = (h: number | null) => (h === null ? "—" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h` : `${Math.round(h / 24).toLocaleString("pt-BR")} dias`);
 const dias = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${n === 1 ? "dia" : "dias"}`);
 
 function somarDias(dia: string, n: number) { const d = new Date(dia + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -119,7 +120,7 @@ export default function Dashboard() {
     const aguardando = comFalha.filter((t) => !t.man).sort((a, b) => (b.diasEsperando || 0) - (a.diasEsperando || 0));
     const porResultado = (res: Resultado) => passaram.filter((t) => t.man!.resultado === res).length;
     const espera = aguardando.map((t) => t.diasEsperando || 0);
-    const ateMan = passaram.map((t) => t.diasAteManutencao || 0);
+    const ateMan = passaram.map((t) => t.horasAteManutencao || 0);
 
     // acumulado
     const b = baldes(periodo.de, periodo.ate, f.agrupar);
@@ -262,7 +263,7 @@ export default function Dashboard() {
             <Cartao rotulo="Com falha" valor={fmt(r.comFalha.length)} detalhe={`${pct(r.comFalha.length, base.length)} das triadas`} />
             <Cartao rotulo="Passaram pela manutenção" valor={fmt(r.passaram.length)} detalhe={`${pct(r.passaram.length, base.length)} de todas · ${pct(r.passaramFalha.length, r.comFalha.length)} das com falha`} />
             <Cartao rotulo="Aguardando manutenção" valor={fmt(r.aguardando.length)} detalhe={r.aguardando.length ? `espera média ${dias(media(r.espera) && Math.round(media(r.espera)!))} · maior ${dias(Math.max(...r.espera))}` : "nenhuma com falha esperando"} alerta={r.aguardando.length > 0} />
-            <Cartao rotulo="Tempo até a manutenção" valor={dias(mediana(r.ateMan))} detalhe="mediana, da triagem à manutenção" />
+            <Cartao rotulo="Tempo até a manutenção" valor={horas(mediana(r.ateMan))} detalhe={r.ateMan.length ? `mediana · ${pct(r.ateMan.filter((h) => h < 24).length, r.ateMan.length)} em menos de 24 h · média ${horas(media(r.ateMan))}` : "nenhuma passou ainda"} />
             <Cartao rotulo="Falhas vistas só no RST_Mini" valor={fmt(rstProblema.length)} detalhe={`de ${fmt(rstFalha.length)} falhas no RST_Mini no período`} alerta={rstProblema.length > 0} />
           </section>
 

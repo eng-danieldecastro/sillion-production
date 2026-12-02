@@ -12,7 +12,7 @@ export type Triagem = {
   submotivos: { falha: string; sub: string }[];
   causas: { nome: string; origem: "triagem" | "manutencao" }[];
   manutencoes: Manutencao[]; man: Manutencao | null;
-  diasAteManutencao: number | null; diasEsperando: number | null;
+  diasAteManutencao: number | null; horasAteManutencao: number | null; diasEsperando: number | null;
 };
 export type Rst = {
   n: number; ts: Date; dia: string; tecnico: string; id: string; versao: string; reportou: string;
@@ -80,7 +80,7 @@ export function montar(bruto: { triagem: string[][]; manutencao: string[][]; rst
       id: normId(l[3]), mac: hexMac(l[4]), falhas: falhasK, temFalha: falhasK.some((f) => !SEM_FALHA.has(f)),
       sintomas: sintK, detalhes: String(l[7] || ""), comentarios: String(l[8] || ""),
       submotivos: subs.map((x) => ({ falha: x.falha, sub: nSub.nome(nSub.add(x.sub)) })), causas: [],
-      manutencoes: [], man: null, diasAteManutencao: null, diasEsperando: null,
+      manutencoes: [], man: null, diasAteManutencao: null, horasAteManutencao: null, diasEsperando: null,
     });
   });
 
@@ -94,21 +94,27 @@ export function montar(bruto: { triagem: string[][]; manutencao: string[][]; rst
     manutencao.push({ n, ts: d.ts, dia: d.dia, tecnico: tecnico(l[1]), modelo: String(l[2] || "").trim(), mac: hexMac(l[5]), componentes: comps, descricao: String(l[4] || ""), resultado, triagem: null });
   });
 
-  // Liga cada manutenção à triagem mais recente do mesmo MAC (até 2 h depois, por diferença de relógio)
+  // Liga triagem e manutenção pelo MAC: a placa "passou pela manutenção" quando existe manutenção do mesmo MAC
+  // depois da triagem (tolerância de 2 h por diferença de relógio). Cada manutenção fica com a triagem mais recente antes dela.
   const porMac = new Map<string, Triagem[]>();
   for (const t of triagem) if (t.mac) { const a = porMac.get(t.mac) || []; a.push(t); porMac.set(t.mac, a); }
   for (const a of porMac.values()) a.sort((x, y) => x.ts.getTime() - y.ts.getTime());
+  const manPorMac = new Map<string, Manutencao[]>();
+  for (const m of manutencao) if (m.mac) { const a = manPorMac.get(m.mac) || []; a.push(m); manPorMac.set(m.mac, a); }
+  for (const a of manPorMac.values()) a.sort((x, y) => x.ts.getTime() - y.ts.getTime());
   const manSemTriagem: Manutencao[] = [];
-  for (const m of [...manutencao].sort((x, y) => x.ts.getTime() - y.ts.getTime())) {
-    const cand = (m.mac && porMac.get(m.mac)) || [];
+  for (const m of manutencao) {
     let alvo: Triagem | null = null;
-    for (const t of cand) if (t.ts.getTime() <= m.ts.getTime() + 2 * 36e5) alvo = t;
-    if (!alvo) { manSemTriagem.push(m); continue; }
-    m.triagem = alvo; alvo.manutencoes.push(m);
+    for (const t of (m.mac && porMac.get(m.mac)) || []) if (t.ts.getTime() <= m.ts.getTime() + 2 * 36e5) alvo = t;
+    if (alvo) { m.triagem = alvo; alvo.manutencoes.push(m); } else manSemTriagem.push(m);
+  }
+  for (const t of triagem) {
+    const depois = ((t.mac && manPorMac.get(t.mac)) || []).find((m) => m.ts.getTime() >= t.ts.getTime() - 2 * 36e5);
+    if (depois && !t.manutencoes.includes(depois)) t.manutencoes.unshift(depois);
   }
   for (const t of triagem) {
     t.man = t.manutencoes[0] || null;
-    if (t.man) t.diasAteManutencao = Math.max(0, diasEntre(t.dia, t.man.dia));
+    if (t.man) { t.diasAteManutencao = Math.max(0, diasEntre(t.dia, t.man.dia)); t.horasAteManutencao = Math.max(0, (t.man.ts.getTime() - t.ts.getTime()) / 36e5); }
     else if (t.temFalha) t.diasEsperando = Math.max(0, diasEntre(t.dia, hoje));
     // causa: submotivo da triagem; sem ele, o componente trocado na manutenção
     if (t.submotivos.length) t.causas = t.submotivos.map((s) => ({ nome: s.sub, origem: "triagem" as const }));
