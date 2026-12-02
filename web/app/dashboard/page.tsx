@@ -64,6 +64,7 @@ export default function Dashboard() {
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [verMatriz, setVerMatriz] = useState(false);
   const [f, setF] = useState<Filtros>({ preset: "tudo", de: "", ate: "", agrupar: "semana", modelos: [], tecnico: "", falha: "", sintoma: "", causa: "", componente: "", situacao: "todas", verPor: "resumo" });
   const mudar = (p: Partial<Filtros>) => setF((x) => ({ ...x, ...p }));
 
@@ -295,8 +296,8 @@ export default function Dashboard() {
           <div className="dash-grade-2">
             <section className="cartao dash-bloco"><h2>Falhas encontradas</h2><p className="sub">Clique numa barra para filtrar tudo por ela.</p>
               <Ranking itens={r.rankings.falhas} total={r.comFalha.length} selecionado={f.falha} onEscolher={alternarFiltro("falha")} vazio="Nenhuma falha no período." /></section>
-            <section className="cartao dash-bloco"><h2>Sintomas</h2><p className="sub">Observação do técnico externo. {fmt(r.semSintoma)} placas sem sintoma informado.</p>
-              <Ranking itens={r.rankings.sintomas} total={base.length} selecionado={f.sintoma} onEscolher={alternarFiltro("sintoma")} vazio="Nenhum sintoma informado." /></section>
+            <section className="cartao dash-bloco"><h2>Sintomas</h2><p className="sub">Observação do técnico externo. % sobre as {fmt(base.length - r.semSintoma)} placas com sintoma informado ({fmt(r.semSintoma)} sem).</p>
+              <Ranking itens={r.rankings.sintomas} total={base.length - r.semSintoma} selecionado={f.sintoma} onEscolher={alternarFiltro("sintoma")} vazio="Nenhum sintoma informado." /></section>
             <section className="cartao dash-bloco"><h2>Causas</h2><p className="sub">{fmt(r.causaOrigem.triagem)} pelo submotivo da triagem e {fmt(r.causaOrigem.manutencao)} pelo componente trocado na manutenção.</p>
               <Ranking itens={r.rankings.causas} total={r.comFalha.length} selecionado={f.causa} onEscolher={alternarFiltro("causa")} vazio="Nenhuma causa identificada." /></section>
             <section className="cartao dash-bloco"><h2>Componentes trocados</h2><p className="sub">O que foi feito nas placas reparadas.</p>
@@ -306,15 +307,15 @@ export default function Dashboard() {
           <section className="cartao dash-bloco">
             <h2>Falha encontrada × o que aconteceu na manutenção</h2>
             <div className="tabela-caixa"><table className="tabela dash-matriz">
-              <thead><tr><th>Falha</th><th>Placas</th><th>Reparadas</th><th>Sem falha</th><th>Não precisou</th><th>Aguardando</th><th>Espera média</th><th>Principais causas</th><th>Principais componentes</th></tr></thead>
-              <tbody>{r.matriz.map((m) => (
+              <thead><tr><th>Falha</th><th>Placas</th><th>Reparadas</th><th>Sem falha</th><th>Não precisou</th><th>Aguardando</th><th>Espera média</th><th>Principais causas</th></tr></thead>
+              <tbody>{(verMatriz ? r.matriz : r.matriz.slice(0, 10)).map((m) => (
                 <tr key={m.nome} className="clicavel" onClick={() => alternarFiltro("falha")(m.nome)}>
                   <td><b>{m.nome}</b></td><td>{fmt(m.total)}</td><td>{fmt(m.reparada)}</td><td>{fmt(m.sem_falha)}</td><td>{fmt(m.nao_precisou)}</td>
                   <td className={m.aguardando ? "txt-aviso" : ""}>{fmt(m.aguardando)}</td><td>{m.espera === null ? "—" : dias(Math.round(m.espera))}</td>
                   <td className="fraco">{m.causas.map((c) => `${c.nome} (${c.valor})`).join(", ") || "—"}</td>
-                  <td className="fraco">{m.componentes.map((c) => `${c.nome} (${c.valor})`).join(", ") || "—"}</td>
                 </tr>))}
-                {!r.matriz.length && <tr><td colSpan={9} className="vazio">Nenhuma falha no período.</td></tr>}</tbody></table></div>
+                {!r.matriz.length && <tr><td colSpan={8} className="vazio">Nenhuma falha no período.</td></tr>}</tbody></table></div>
+            {r.matriz.length > 10 && <button type="button" className="btn-link" onClick={() => setVerMatriz(!verMatriz)}>{verMatriz ? "Mostrar menos" : `Mostrar todas (${r.matriz.length})`}</button>}
           </section>
 
           <section className="cartao dash-bloco">
@@ -357,7 +358,7 @@ function Seletor({ rotulo, valor, opcoes, onMudar }: { rotulo: string; valor: st
     <select value={valor} onChange={(e) => onMudar(e.target.value)}><option value="">Todos</option>{opcoes.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>;
 }
 function Cartao({ rotulo, valor, detalhe, alerta }: { rotulo: string; valor: string; detalhe?: string; alerta?: boolean }) {
-  return <div className={`dash-cartao${alerta ? " alerta" : ""}`}><span>{rotulo}</span><strong>{valor}</strong>{detalhe && <small>{detalhe}</small>}</div>;
+  return <div className={`dash-cartao${alerta ? " dash-cartao-alerta" : ""}`}><span>{rotulo}</span><strong>{valor}</strong>{detalhe && <small>{detalhe}</small>}</div>;
 }
 function ListaAguardando({ itens }: { itens: Triagem[] }) {
   const [todos, setTodos] = useState(false);

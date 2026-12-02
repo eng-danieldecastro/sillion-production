@@ -196,7 +196,7 @@ input:disabled, select:disabled { background: #f4f4f2; color: var(--texto-2); }
 .dash-cartao span { font-size: .82rem; color: var(--texto-2); font-weight: 550; }
 .dash-cartao strong { font-size: 1.85rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; }
 .dash-cartao small { font-size: .8rem; color: var(--texto-2); line-height: 1.35; }
-.dash-cartao.alerta { border-left: 3px solid var(--aviso); }
+.dash-cartao.dash-cartao-alerta { border-left: 3px solid var(--aviso); text-align: left; align-items: stretch; }
 .dash-bloco { margin-bottom: 18px; }
 .dash-bloco h2 { margin: 0 0 4px; }
 .dash-bloco .sub { margin-bottom: 14px; }
