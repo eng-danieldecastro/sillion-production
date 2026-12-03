@@ -8,9 +8,9 @@
  *  1. A cada 5 minutos busca no Supabase as respostas enviadas pelo aplicativo e grava
  *     cada uma na aba do formulário, no mesmo formato do Google Forms.
  *  2. Copia para esta planilha, na hora, cada resposta enviada pelos Google Forms atuais
- *     (os formulários continuam ativos em paralelo, gravando também nas planilhas antigas).
+ *     (desligado durante o teste: CFG.COPIAR_FORMS = false; o Forms grava só nas planilhas antigas).
  *  3. A cada 30 minutos envia ao Supabase um backup das abas (só o que é novo ou mudou).
- *     É dele que sai o dashboard do aplicativo.
+ *     Durante o teste, os dashboards leem as planilhas antigas (CFG.DASHBOARD_NAS_ANTIGAS).
  *  4. A cada hora lê a planilha de fornecedores e a planilha de câmeras (RMA Streamax) e
  *     envia ao Supabase só o resumo usado no dashboard (nada é gravado nelas).
  *  5. Troca nomes antigos de opções (ex.: "Transitor" -> "Transistor") nas respostas que
@@ -29,6 +29,7 @@ const CFG = {
   CONFERENCIA_DESDE: "2026-11-30",   // conferência App x Forms: envia ao Supabase as linhas do Forms a partir desta data
 
   COPIAR_FORMS: false,
+  DASHBOARD_NAS_ANTIGAS: true,   // dashboards leem as planilhas antigas durante o teste (só leitura)
   ORIGENS_FORMS: [
     { id: "1zqpc_Q2D1EybHLWzJvL83M_hJU9WmqZgkR_93v3gZN8",                   // Central Produção
       abas: { "Registro_Placas_Danificadas": "Registro_Placas_Danificadas",
@@ -221,7 +222,39 @@ function backupDiario() {
     const r = chamar_({ acao: "backup", aba: nome, colunas: colunas, linhas: linhas, completo: true });
     Logger.log(nome + ": " + r.linhas + " linhas, " + r.novas + " novas, " + r.removidas + " removidas/alteradas");
   });
+  try { enviarFontesDashboard_(); } catch (e) { console.error("fontes do dashboard: " + e); }
   try { enviarFormsConferencia_(); } catch (e) { console.error("conferência App x Forms: " + e); }
+}
+
+/* Fonte dos dashboards durante o teste (decisão de Dan, 03/12/2026): a Central Geral fica só com o
+ * que vem do app, e os dashboards (painel do app e dashboard do site) leem as planilhas antigas.
+ * Lê (só leitura) cada aba dos Google Forms e envia ao Supabase com o nome "Antigas:<aba>".
+ * As planilhas antigas não são alteradas. Para voltar, CFG.DASHBOARD_NAS_ANTIGAS = false e trocar
+ * a função public.aba_dash no Supabase. */
+function enviarFontesDashboard_() {
+  if (!CFG.DASHBOARD_NAS_ANTIGAS) return;
+  CFG.ORIGENS_FORMS.forEach(function (o) {
+    let ss;
+    try { ss = SpreadsheetApp.openById(o.id); } catch (e) { console.error("dashboard: não abriu " + o.id + ": " + e); return; }
+    Object.keys(o.abas).forEach(function (nomeOrigem) {
+      const destino = o.abas[nomeOrigem];
+      const aba = ss.getSheetByName(nomeOrigem);
+      if (!aba || aba.getLastRow() < 1) return;
+      const dados = aba.getRange(1, 1, aba.getLastRow(), aba.getLastColumn()).getDisplayValues();
+      const colunas = dados.shift();
+      const ren = CFG.RENOMEAR[destino];
+      const linhas = dados
+        .filter(function (l) { return l.some(function (c) { return String(c).trim() !== ""; }); })
+        .map(function (l) {
+          if (ren) ren.colunas.forEach(function (c) { if (l[c - 1]) l[c - 1] = renomear_(l[c - 1], ren.trocas); });
+          let n = l.length; while (n > 0 && String(l[n - 1]).trim() === "") n--; return l.slice(0, n);
+        });
+      try {
+        const r = chamar_({ acao: "backup", aba: "Antigas:" + destino, colunas: colunas, linhas: linhas, completo: true });
+        Logger.log("Antigas:" + destino + ": " + r.linhas + " linhas, " + r.novas + " novas, " + r.removidas + " removidas/alteradas");
+      } catch (e) { console.error("dashboard " + destino + ": " + e); }
+    });
+  });
 }
 
 /* Conferência App x Forms: lê (só leitura) as planilhas antigas dos Google Forms e envia ao
