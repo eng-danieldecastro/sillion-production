@@ -19,7 +19,7 @@ begin
   d := replace(d, 'aba = ''RST_Mini''', 'aba = public.prefixo_dash() || ''RST_Mini''');
   d := replace(d, 'aba in (''Registro_Placas_Danificadas'', ''Registro_Placas_Manutencao'')',
                   'aba in (public.prefixo_dash() || ''Registro_Placas_Danificadas'', public.prefixo_dash() || ''Registro_Placas_Manutencao'')');
-  if (length(d) - length(antes)) <> 4 * length('public.prefixo_dash() || ') then raise exception 'dash_std: trocas incompletas'; end if;
+  if (length(d) - length(antes)) <> 5 * length('public.prefixo_dash() || ') then raise exception 'dash_std: trocas incompletas'; end if;
   execute d;
 
   -- mac_por_id (o histórico das planilhas + respostas do app)
