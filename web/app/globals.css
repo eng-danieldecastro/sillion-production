@@ -106,7 +106,6 @@ input:disabled, select:disabled { background: #f4f4f2; color: var(--texto-2); }
 .rodape-acoes { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 18px; }
 
 .grade-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; margin-top: 12px; }
-.selo-sim { display: inline-block; background: #fbf1dc; color: var(--aviso); font-weight: 600; font-size: .78rem; padding: 4px 10px; border-radius: 999px; letter-spacing: .03em; }
 .colunas { display: flex; align-items: flex-end; gap: 3px; height: 180px; padding-top: 6px; }
 .col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
 .col div { width: 100%; background: var(--carvao); border-radius: 3px 3px 0 0; min-height: 2px; }

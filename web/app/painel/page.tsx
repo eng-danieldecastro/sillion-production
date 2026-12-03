@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sb, adminUsuarios } from "@/lib/supabase";
 import Conferencia from "./conferencia";
@@ -22,7 +22,7 @@ type Resposta = {
   planilha_sincronizada_em: string | null; planilha_erro: string | null; usuario_id: string;
   perfis?: { nome: string } | null;
 };
-type Aba = "usuarios" | "respostas" | "conferencia" | "formularios" | "sincronizacao" | "simulacao";
+type Aba = "usuarios" | "respostas" | "conferencia" | "formularios" | "sincronizacao" | "gestao";
 
 const fmt = (iso?: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const valorTexto = (v: unknown) => Array.isArray(v) ? v.join(", ") : String(v ?? "");
@@ -54,7 +54,7 @@ export default function Painel() {
 
   const abas: [Aba, string][] = [
     ["usuarios", "Usuários"], ["respostas", "Respostas"], ["conferencia", "Conferência App x Forms"], ["formularios", "Formulários"],
-    ["sincronizacao", "Planilha e backup"], ["simulacao", "Simulação"],
+    ["sincronizacao", "Planilha e backup"], ["gestao", "Gestão dos dados"],
   ];
 
   return (
@@ -79,7 +79,7 @@ export default function Painel() {
         {aba === "conferencia" && <Conferencia />}
         {aba === "formularios" && <Formularios formularios={formularios} onSalvo={setFormularios} />}
         {aba === "sincronizacao" && <Sincronizacao />}
-        {aba === "simulacao" && <Simulacao formularios={formularios} />}
+        {aba === "gestao" && <Gestao />}
       </main>
     </div>
   );
@@ -548,79 +548,82 @@ function Sincronizacao() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Simulação da gestão dos dados (dados fictícios)                     */
-/* ------------------------------------------------------------------ */
-const NOMES = ["Ana Souza", "Bruno Lima", "Carla Dias", "Diego Rocha", "Elisa Martins", "Felipe Alves", "Gabriela Nunes", "Henrique Costa"];
 
-function Simulacao({ formularios }: { formularios: Formulario[] }) {
-  const [semente, setSemente] = useState(1);
+/* ------------------------------------------------------------------ */
+/* Gestão dos dados (dados reais; substitui a antiga aba "Simulação")  */
+/* ------------------------------------------------------------------ */
+interface GestaoDados {
+  total: number; dias_com_registro: number; atualizado_em: string | null;
+  por_dia: { dia: string; n: number }[];
+  por_form: { slug: string; titulo: string; n: number }[];
+  por_operador: { email: string; nome: string; n: number }[];
+  top: Record<string, { nome: string; n: number }[]>;
+}
+function Gestao() {
   const [dias, setDias] = useState(30);
-
-  const dados = useMemo(() => {
-    let s = semente * 9301 + 49297;
-    const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-    const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
-    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-    const lista: { form: string; dia: string; op: string; principal: string }[] = [];
-    for (let d = dias - 1; d >= 0; d--) {
-      const data = new Date(hoje.getTime() - d * 864e5);
-      if (data.getDay() === 0 || data.getDay() === 6) continue; // sem produção no fim de semana
-      const dia = data.toISOString().slice(0, 10);
-      for (const f of formularios) {
-        const n = Math.floor(rnd() * 14) + 2;
-        const campoChave = f.campos.find((c) => c.tipo === "caixas" && c.obrigatorio) || f.campos.find((c) => c.opcoes);
-        for (let i = 0; i < n; i++) lista.push({ form: f.slug, dia, op: pick(NOMES), principal: campoChave?.opcoes ? pick(campoChave.opcoes) : "" });
-      }
-    }
-    return lista;
-  }, [semente, dias, formularios]);
-
-  const porForm = formularios.map((f) => ({ f, n: dados.filter((d) => d.form === f.slug).length }));
-  const porDia = Object.entries(dados.reduce((a: Record<string, number>, d) => { a[d.dia] = (a[d.dia] || 0) + 1; return a; }, {})).sort();
-  const maxDia = Math.max(1, ...porDia.map(([, n]) => n));
-  const porOp = Object.entries(dados.reduce((a: Record<string, number>, d) => { a[d.op] = (a[d.op] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
-  const maxOp = Math.max(1, ...porOp.map(([, n]) => n));
-  const [formTop, setFormTop] = useState(formularios[0]?.slug || "");
-  const top = Object.entries(dados.filter((d) => d.form === formTop).reduce((a: Record<string, number>, d) => { if (d.principal) a[d.principal] = (a[d.principal] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const maxTop = Math.max(1, ...top.map(([, n]) => n));
-
+  const [dados, setDados] = useState<GestaoDados | null>(null);
+  const [erro, setErro] = useState("");
+  const [formTop, setFormTop] = useState("placas_danificadas");
+  useEffect(() => {
+    let vivo = true;
+    const hoje = new Date();
+    const ini = new Date(hoje.getTime() - (dias - 1) * 864e5);
+    const iso = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    setDados(null); setErro("");
+    sb.rpc("painel_gestao", { p_inicio: iso(ini), p_fim: iso(hoje) }).then(({ data, error }) => {
+      if (!vivo) return;
+      if (error) setErro(error.message); else setDados(data as GestaoDados);
+    });
+    return () => { vivo = false; };
+  }, [dias]);
+  const br = (d: string) => d.split("-").reverse().join("/");
+  const porForm = dados?.por_form || [];
+  const porDia = dados?.por_dia || [];
+  const porOp = dados?.por_operador || [];
+  const top = dados?.top[formTop] || [];
+  const maxDia = Math.max(1, ...porDia.map((x) => x.n));
+  const maxForm = Math.max(1, ...porForm.map((x) => x.n));
+  const maxOp = Math.max(1, ...porOp.map((x) => x.n));
+  const maxTop = Math.max(1, ...top.map((x) => x.n));
   return (
     <section>
       <div className="secao-cab">
-        <div><h1>Simulação da gestão dos dados</h1><p className="sub">Prévia com dados <strong>fictícios</strong>, gerados a partir dos formulários reais, para ver como a gestão vai ficar quando o app estiver em uso. Nada aqui é gravado.</p></div>
-        <div className="filtros"><label>Período<select value={dias} onChange={(e) => setDias(Number(e.target.value))}><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option></select></label>
-          <button className="btn btn-secundario curto" onClick={() => setSemente(semente + 1)}>Gerar outros dados</button></div>
+        <div><h1>Gestão dos dados</h1><p className="sub">Registros reais de produção, dos mesmos formulários do app. Durante o teste, os números vêm das planilhas antigas do Google Forms{dados?.atualizado_em ? `, lidas em ${new Date(dados.atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}.</p></div>
+        <div className="filtros"><label>Período<select value={dias} onChange={(e) => setDias(Number(e.target.value))}><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option></select></label></div>
       </div>
-      <div className="selo-sim">Dados fictícios</div>
-      <div className="indicadores">
-        <div className="cartao ind"><span>Respostas no período</span><strong>{dados.length}</strong></div>
-        <div className="cartao ind"><span>Operadores ativos</span><strong>{porOp.length}</strong></div>
-        <div className="cartao ind"><span>Média por dia útil</span><strong>{Math.round(dados.length / Math.max(1, porDia.length))}</strong></div>
-        <div className="cartao ind"><span>Formulário mais usado</span><strong className="menor">{[...porForm].sort((a, b) => b.n - a.n)[0]?.f.titulo}</strong></div>
-      </div>
-      <div className="grade-2">
-        <div className="cartao">
-          <h2>Respostas por dia</h2>
-          <div className="colunas">{porDia.map(([dia, n]) => (
-            <div key={dia} className="col" title={`${dia.split("-").reverse().join("/")}: ${n}`}><div style={{ height: `${(n / maxDia) * 100}%` }} /></div>
-          ))}</div>
-          <p className="fraco">{porDia[0]?.[0].split("-").reverse().join("/")} a {porDia.at(-1)?.[0].split("-").reverse().join("/")} · dias úteis</p>
+      {erro && <p className="erro">Não foi possível carregar: {erro}</p>}
+      {!dados && !erro && <div className="carregando">Carregando…</div>}
+      {dados && <>
+        <div className="indicadores">
+          <div className="cartao ind"><span>Registros no período</span><strong>{dados.total.toLocaleString("pt-BR")}</strong></div>
+          <div className="cartao ind"><span>Operadores ativos</span><strong>{porOp.length}</strong></div>
+          <div className="cartao ind"><span>Média por dia com registro</span><strong>{Math.round(dados.total / Math.max(1, dados.dias_com_registro))}</strong></div>
+          <div className="cartao ind"><span>Formulário mais usado</span><strong className="menor">{[...porForm].sort((a, b) => b.n - a.n)[0]?.titulo}</strong></div>
         </div>
-        <div className="cartao">
-          <h2>Por formulário</h2>
-          {porForm.map(({ f, n }) => <Barra key={f.slug} rotulo={f.titulo} valor={n} max={Math.max(...porForm.map((x) => x.n), 1)} />)}
+        <div className="grade-2">
+          <div className="cartao">
+            <h2>Registros por dia</h2>
+            <div className="colunas">{porDia.map(({ dia, n }) => (
+              <div key={dia} className="col" title={`${br(dia)}: ${n}`}><div style={{ height: `${(n / maxDia) * 100}%` }} /></div>
+            ))}</div>
+            <p className="fraco">{porDia[0] ? `${br(porDia[0].dia)} a ${br(porDia[porDia.length - 1].dia)} · ${dados.dias_com_registro} dias com registro` : "Nenhum registro no período."}</p>
+          </div>
+          <div className="cartao">
+            <h2>Por formulário</h2>
+            {porForm.map((f) => <Barra key={f.slug} rotulo={f.titulo} valor={f.n} max={maxForm} />)}
+          </div>
+          <div className="cartao">
+            <h2>Por operador</h2>
+            {porOp.map((o) => <Barra key={o.email} rotulo={o.nome} valor={o.n} max={maxOp} />)}
+            <p className="fraco">O formulário de movimentação (Insumos) não registra o operador.</p>
+          </div>
+          <div className="cartao">
+            <div className="cab-linha"><h2>Mais registrados</h2>
+              <select value={formTop} onChange={(e) => setFormTop(e.target.value)}>{porForm.map((f) => <option key={f.slug} value={f.slug}>{f.titulo}</option>)}</select></div>
+            {top.length ? top.map((o) => <Barra key={o.nome} rotulo={o.nome} valor={o.n} max={maxTop} />) : <p className="fraco">Nenhum registro no período.</p>}
+          </div>
         </div>
-        <div className="cartao">
-          <h2>Por operador</h2>
-          {porOp.map(([nome, n]) => <Barra key={nome} rotulo={nome} valor={n} max={maxOp} />)}
-        </div>
-        <div className="cartao">
-          <div className="cab-linha"><h2>Mais registrados</h2>
-            <select value={formTop} onChange={(e) => setFormTop(e.target.value)}>{formularios.map((f) => <option key={f.slug} value={f.slug}>{f.titulo}</option>)}</select></div>
-          {top.map(([o, n]) => <Barra key={o} rotulo={o} valor={n} max={maxTop} />)}
-        </div>
-      </div>
+      </>}
     </section>
   );
 }
