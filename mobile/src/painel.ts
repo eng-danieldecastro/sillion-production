@@ -1,6 +1,7 @@
 // Dashboard do aplicativo. Os números vêm prontos do banco (função painel_resumo),
 // calculados a partir do backup da planilha "Central Geral (APP)".
-// Operador vê só os cartões; administrador vê também variação, tendência e detalhes.
+// Todos veem: o próprio trabalho, cartões com variação, fila da manutenção, tendência e rankings.
+// Só o administrador vê câmeras a reparar e fornecedores por empresa.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Periodo = "hoje" | "7d" | "30d" | "mes";
@@ -14,7 +15,9 @@ interface Resumo {
   streamax: Contagem;
   cameras: null | { solucionadas: number; a_reparar: number; aguardando_pecas: number; reparos_periodo: number; atualizado_em: string };
   fornecedor: null | { no_fornecedor: number; atrasados: number; prazo_dias: number; por_fornecedor: Item[]; atualizado_em: string };
-  anterior?: { std: Contagem; streamax: Contagem };
+  meu?: Contagem;
+  fila?: { aguardando: number; mais_antiga_dias: number; media_dias: number; ate_7_dias: number; mais_de_30_dias: number };
+  anterior?: { std: Contagem; streamax: Contagem; meu?: Contagem };
   serie?: { dia: string; std: number; stx: number; prob: number }[];
   std_grupos?: Contagem;
   std_top?: Item[];
@@ -172,13 +175,54 @@ function ligarTendencia(raiz: HTMLElement) {
 /* ------------------------------------------------------------------ */
 /* Tela                                                                */
 /* ------------------------------------------------------------------ */
+// Placas STD com falha que ainda não passaram pela manutenção (toda a história, não só o período).
+function fila(f: Resumo["fila"]) {
+  if (!f) return "";
+  const entre = Math.max(0, f.aguardando - f.ate_7_dias - f.mais_de_30_dias);
+  const partes: [string, number, string][] = [["Até 7 dias", f.ate_7_dias, "#00b894"], ["8 a 30 dias", entre, "#f2a600"], ["Mais de 30 dias", f.mais_de_30_dias, "#ec4647"]];
+  return `
+    <section class="pn-bloco pn-cartao">
+      <h3>Fila da manutenção <small>placas STD com falha, ainda sem manutenção</small></h3>
+      <div class="kpis kpis-3">
+        ${cartao("Aguardando", fmt(f.aguardando), "", f.mais_de_30_dias > 0)}
+        ${cartao("Mais antiga", `${fmt(f.mais_antiga_dias)}<small>dias</small>`)}
+        ${cartao("Espera média", `${fmt(f.media_dias)}<small>dias</small>`)}
+      </div>
+      ${f.aguardando ? `
+      <div class="divisao" role="img" aria-label="${esc(partes.map((p) => `${p[0]} ${p[1]}`).join(", "))}" style="margin-top:12px">
+        ${partes.filter((p) => p[1] > 0).map((p) => `<span style="flex:${p[1]};background:${p[2]}"></span>`).join("")}
+      </div>
+      <ul class="legenda">${partes.map((p) => `<li><i style="background:${p[2]}"></i>${p[0]} <strong>${fmt(p[1])}</strong></li>`).join("")}</ul>` : ""}
+      <p class="pn-nota">Conta a placa como atendida quando há manutenção do mesmo MAC depois da triagem.</p>
+    </section>`;
+}
+
 function htmlResumo(r: Resumo) {
   const a = r.anterior;
   const s = r.std, x = r.streamax;
   const cam = r.cameras, forn = r.fornecedor;
   const det = (txt: string) => `<span class="var neutra">${txt}</span>`;
 
-  let html = `
+  const m = r.meu, am = a?.meu;
+  const meuTotal = m ? (m.triagens || 0) + (m.manutencoes || 0) + (m.stx_triagens || 0) + (m.stx_manutencoes || 0) : 0;
+  const parte = (meu: number, equipe: number) => det(equipe ? `${pct(meu, equipe)}% das ${fmt(equipe)} da equipe` : "nenhuma da equipe no período");
+  const comVar = (txt: string, v: string) => v ? `${txt}<br>${v}` : txt;
+  let html = "";
+  if (m && (!r.admin || meuTotal > 0)) {
+    const temStx = (m.stx_triagens || 0) + (m.stx_manutencoes || 0) > 0;
+    html += `
+    <section class="pn-bloco">
+      <h2>O meu trabalho</h2>
+      <div class="kpis ${temStx ? "kpis-4" : "kpis-2"}">
+        ${cartao("Minhas triagens STD", fmt(m.triagens), comVar(parte(m.triagens, s.triagens), variacao(m.triagens, am?.triagens)))}
+        ${cartao("Minhas manutenções STD", fmt(m.manutencoes), comVar(parte(m.manutencoes, s.manutencoes), variacao(m.manutencoes, am?.manutencoes)))}
+        ${temStx ? cartao("Minhas triagens Streamax", fmt(m.stx_triagens), parte(m.stx_triagens, x.triagens)) : ""}
+        ${temStx ? cartao("Minhas manutenções Streamax", fmt(m.stx_manutencoes), parte(m.stx_manutencoes, x.manutencoes)) : ""}
+      </div>
+      ${m.triagens ? `<p class="pn-nota">Das suas triagens, ${fmt(m.com_problema)} (${pct(m.com_problema, m.triagens)}%) tinham falha.</p>` : ""}
+    </section>`;
+  }
+  html += `
     <section class="pn-bloco">
       <h2><i style="background:${COR.std}"></i>STD</h2>
       <div class="kpis kpis-3">
@@ -187,6 +231,7 @@ function htmlResumo(r: Resumo) {
         ${cartao("Manutenções", fmt(s.manutencoes), variacao(s.manutencoes, a?.std.manutencoes))}
       </div>
     </section>
+    ${fila(r.fila)}
     <section class="pn-bloco">
       <h2><i style="background:${COR.stx}"></i>Streamax</h2>
       <div class="kpis kpis-4">
@@ -207,7 +252,7 @@ function htmlResumo(r: Resumo) {
       </div>
     </section>`;
 
-  if (r.admin) {
+  {
     html += `
     <section class="pn-bloco pn-cartao">
       <h3>Movimento por dia <small>últimos 30 dias</small></h3>
@@ -229,7 +274,7 @@ function htmlResumo(r: Resumo) {
       <h4>Mais trocados</h4>
       ${barras(r.comp_top, () => COR.std, "Nenhuma manutenção registrada no período.")}
     </section>`;
-    if (cam || forn) {
+    if (r.admin && (cam || forn)) {
       html += `
     <section class="pn-bloco pn-cartao">
       <h3>Câmeras e fornecedores</h3>
